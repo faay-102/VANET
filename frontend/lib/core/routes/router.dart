@@ -48,9 +48,9 @@ final _rootNavigatorKey = GlobalKey<NavigatorState>();
 // Admin Shell Keys (5 Core Footer Branches)
 final _sectionDashboardKey = GlobalKey<NavigatorState>();
 final _sectionVehiclesKey = GlobalKey<NavigatorState>();
-final _sectionSimulationKey = GlobalKey<NavigatorState>();
 final _sectionEmergencyKey = GlobalKey<NavigatorState>();
 final _sectionAlertsKey = GlobalKey<NavigatorState>();
+final _sectionProfileKey = GlobalKey<NavigatorState>();
 
 // Driver Shell Keys
 final _driverDashboardKey = GlobalKey<NavigatorState>();
@@ -159,17 +159,7 @@ final routerProvider = Provider<GoRouter>((ref) {
               ),
             ],
           ),
-          // 2. Highway Simulator
-          StatefulShellBranch(
-            navigatorKey: _sectionSimulationKey,
-            routes: [
-              GoRoute(
-                path: '/simulation',
-                builder: (context, state) => const DriverMapScreen(),
-              ),
-            ],
-          ),
-          // 3. Emergency Routes & Priority
+          // 2. Emergency Routes & Priority
           StatefulShellBranch(
             navigatorKey: _sectionEmergencyKey,
             routes: [
@@ -179,13 +169,23 @@ final routerProvider = Provider<GoRouter>((ref) {
               ),
             ],
           ),
-          // 4. Alerts
+          // 3. Alerts
           StatefulShellBranch(
             navigatorKey: _sectionAlertsKey,
             routes: [
               GoRoute(
                 path: '/alerts',
                 builder: (context, state) => const AlertsScreen(),
+              ),
+            ],
+          ),
+          // 4. Admin Profile & System Hub (Most Right)
+          StatefulShellBranch(
+            navigatorKey: _sectionProfileKey,
+            routes: [
+              GoRoute(
+                path: '/profile',
+                builder: (context, state) => const ProfileScreen(),
               ),
             ],
           ),
@@ -304,8 +304,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         parentNavigatorKey: _rootNavigatorKey,
-        path: '/profile',
-        builder: (context, state) => const ProfileScreen(),
+        path: '/simulation',
+        builder: (context, state) => const DriverMapScreen(),
       ),
       GoRoute(
         parentNavigatorKey: _rootNavigatorKey,

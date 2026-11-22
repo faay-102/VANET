@@ -38,9 +38,15 @@ class LiveNetworkPreview extends StatelessWidget {
               ),
             ],
           ),
-          child: ClipRRect(
+          child: Material(
+            color: Colors.transparent,
             borderRadius: BorderRadius.circular(16),
-            child: Stack(
+            child: InkWell(
+              onTap: () => context.push('/simulation'),
+              borderRadius: BorderRadius.circular(16),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: Stack(
                   children: [
                     // Vector Highway Grid Paint
                     CustomPaint(
@@ -126,6 +132,8 @@ class LiveNetworkPreview extends StatelessWidget {
                 ),
               ),
             ),
+          ),
+        ),
 
         const SizedBox(height: 10),
 

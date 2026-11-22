@@ -34,14 +34,12 @@ class DashboardScreen extends ConsumerWidget {
     if (state.isLoading) {
       return const Scaffold(
         backgroundColor: AppColors.background,
-        drawer: AppDrawer(),
         body: SafeArea(child: DashboardSkeleton()),
       );
     }
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      drawer: const AppDrawer(),
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
@@ -50,13 +48,21 @@ class DashboardScreen extends ConsumerWidget {
           preferredSize: Size.fromHeight(1),
           child: Divider(height: 1, color: Color(0xFFE2E8F0)),
         ),
-        leading: Builder(
-          builder: (ctx) => IconButton(
-            icon: const Icon(Icons.menu_rounded, color: AppColors.textPrimary, size: 24),
-            onPressed: () => Scaffold.of(ctx).openDrawer(),
+        leading: Padding(
+          padding: const EdgeInsets.only(left: 16.0),
+          child: Center(
+            child: Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: AppColors.primary.withOpacity(0.12),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.shield_rounded, color: AppColors.primary, size: 18),
+            ),
           ),
         ),
-        titleSpacing: 0,
+        titleSpacing: 12,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -79,8 +85,41 @@ class DashboardScreen extends ConsumerWidget {
             ),
           ],
         ),
-        actions: const [
-          SizedBox(width: 8),
+        actions: [
+          IconButton(
+            tooltip: 'Security Reports & Audits',
+            icon: const Icon(Icons.analytics_outlined, color: AppColors.textPrimary, size: 22),
+            onPressed: () => context.push('/reports'),
+          ),
+          IconButton(
+            tooltip: 'Live Highway Simulator',
+            icon: const Icon(Icons.directions_car_outlined, color: AppColors.textPrimary, size: 22),
+            onPressed: () => context.push('/simulation'),
+          ),
+          IconButton(
+            tooltip: 'Live Alerts',
+            icon: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                const Icon(Icons.notifications_none_rounded, color: AppColors.textPrimary, size: 22),
+                if (activeThreatsCount > 0)
+                  Positioned(
+                    top: -1,
+                    right: -1,
+                    child: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: const BoxDecoration(
+                        color: AppColors.error,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            onPressed: () => context.go('/alerts'),
+          ),
+          const SizedBox(width: 8),
         ],
       ),
       body: RefreshIndicator(
@@ -127,6 +166,7 @@ class DashboardScreen extends ConsumerWidget {
                       value: totalVehicles < 10 ? '0$totalVehicles' : '$totalVehicles',
                       icon: Icons.directions_car_rounded,
                       accentColor: AppColors.primary,
+                      onTap: () => context.go('/vehicles'),
                     ),
                     // Suspicious Vehicles
                     MetricCard(
@@ -134,6 +174,7 @@ class DashboardScreen extends ConsumerWidget {
                       value: suspiciousCount < 10 ? '0$suspiciousCount' : '$suspiciousCount',
                       icon: Icons.warning_amber_rounded,
                       accentColor: AppColors.warning,
+                      onTap: () => context.go('/vehicles'),
                     ),
                     // Emergency Vehicles
                     MetricCard(
@@ -141,6 +182,7 @@ class DashboardScreen extends ConsumerWidget {
                       value: emergencyCount < 10 ? '0$emergencyCount' : '$emergencyCount',
                       icon: Icons.local_hospital_rounded,
                       accentColor: const Color(0xFFE45D3F),
+                      onTap: () => context.go('/emergency'),
                     ),
                     // Active Threats
                     MetricCard(
@@ -148,6 +190,7 @@ class DashboardScreen extends ConsumerWidget {
                       value: activeThreatsCount < 10 ? '0$activeThreatsCount' : '$activeThreatsCount',
                       icon: Icons.gpp_bad_rounded,
                       accentColor: AppColors.error,
+                      onTap: () => context.go('/alerts'),
                     ),
                   ],
                 ),

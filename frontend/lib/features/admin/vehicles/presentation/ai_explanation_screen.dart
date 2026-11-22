@@ -29,13 +29,13 @@ class _AIExplanationScreenState extends ConsumerState<AIExplanationScreen> {
     final predictionLabel = isMalicious ? 'Prediction: Malicious Vehicle' : 'Prediction: Trusted Vehicle';
     final bannerColor = isMalicious ? AppTheme.error : AppTheme.safe;
 
-    // Default SHAP Features fallback if no dynamic values
+    // Default SHAP Features fallback matching authentic VeReMi 21 kinematic features & TreeSHAP
     final defaultShapFeatures = [
-      {'name': 'Speed Anomaly', 'value': 0.42},
-      {'name': 'Fake GPS Position', 'value': 0.31},
-      {'name': 'High Message Frequency', 'value': 0.21},
-      {'name': 'Acceleration Deviation', 'value': 0.12},
-      {'name': 'Direction Inconsistency', 'value': 0.08},
+      {'name': 'delta_pos_magnitude (Displacement)', 'value': 3.12},
+      {'name': 'speed_mag2 (Reported Velocity)', 'value': 1.47},
+      {'name': 'pos_residual (Physics Residual)', 'value': 0.87},
+      {'name': 'delta_spd_magnitude (Speed Delta)', 'value': 0.54},
+      {'name': 'acceleration_magnitude (Accel)', 'value': 0.22},
     ];
 
     final dynamicShap = explanation?.shapValues.entries.map((e) => {'name': e.key, 'value': e.value}).toList();

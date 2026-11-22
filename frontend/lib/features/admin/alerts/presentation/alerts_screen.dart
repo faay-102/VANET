@@ -113,24 +113,21 @@ class AlertsScreen extends ConsumerWidget {
       ),
       body: Column(
         children: [
-          // 🔹 Horizontal Filter Chips Row (Matching Mockup 4)
+          // 🔹 Full-Width Responsive Filter Tab Bar
           Container(
+            width: double.infinity,
             color: AppTheme.surface,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
-              child: Row(
-                children: [
-                  _buildFilterChip(ref, 'All', activeFilter),
-                  const SizedBox(width: 8),
-                  _buildFilterChip(ref, 'Security', activeFilter),
-                  const SizedBox(width: 8),
-                  _buildFilterChip(ref, 'Emergency', activeFilter),
-                  const SizedBox(width: 8),
-                  _buildFilterChip(ref, 'Traffic', activeFilter),
-                ],
-              ),
+            child: Row(
+              children: [
+                _buildFilterChip(ref, 'All', activeFilter),
+                const SizedBox(width: 8),
+                _buildFilterChip(ref, 'Security', activeFilter),
+                const SizedBox(width: 8),
+                _buildFilterChip(ref, 'Emergency', activeFilter),
+                const SizedBox(width: 8),
+                _buildFilterChip(ref, 'Traffic', activeFilter),
+              ],
             ),
           ),
           const Divider(color: AppTheme.border, height: 1),
@@ -156,22 +153,28 @@ class AlertsScreen extends ConsumerWidget {
   Widget _buildFilterChip(WidgetRef ref, String label, String activeFilter) {
     final isSelected = activeFilter == label;
 
-    return InkWell(
-      onTap: () => ref.read(activeAlertFilterProvider.notifier).state = label,
-      borderRadius: BorderRadius.circular(20),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-        decoration: BoxDecoration(
-          color: isSelected ? AppTheme.primary : AppTheme.secondarySurface,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Text(
-          label,
-          style: GoogleFonts.outfit(
-            color: isSelected ? Colors.white : AppTheme.textSecondary,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-            fontSize: 13,
+    return Expanded(
+      child: InkWell(
+        onTap: () => ref.read(activeAlertFilterProvider.notifier).state = label,
+        borderRadius: BorderRadius.circular(20),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: isSelected ? AppTheme.primary : AppTheme.secondarySurface,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.outfit(
+              color: isSelected ? Colors.white : AppTheme.textSecondary,
+              fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+              fontSize: 13,
+            ),
           ),
         ),
       ),

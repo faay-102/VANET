@@ -57,8 +57,8 @@ class RouteRecommendationScreen extends StatelessWidget {
                   _buildEndpointRow(
                     iconColor: const Color(0xFF3B82F6),
                     icon: Icons.my_location_rounded,
-                    label: 'From',
-                    value: 'Location A',
+                    label: 'Origin (Incident Location)',
+                    value: 'Highway North Sector (KM 14.2)',
                   ),
                   Padding(
                     padding: const EdgeInsets.only(left: 11.0),
@@ -73,9 +73,9 @@ class RouteRecommendationScreen extends StatelessWidget {
                   ),
                   _buildEndpointRow(
                     iconColor: AppTheme.error,
-                    icon: Icons.location_on_rounded,
-                    label: 'To',
-                    value: 'Hospital City Center',
+                    icon: Icons.local_hospital_rounded,
+                    label: 'Destination',
+                    value: 'City Central Trauma Hospital',
                   ),
                 ],
               ),
@@ -194,18 +194,20 @@ class RouteRecommendationScreen extends StatelessWidget {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text(
-                        'Starting active GPS navigation via Road C priority corridor.',
+                        'Activating priority green corridor on Highway Simulator (Road C).',
                         style: GoogleFonts.outfit(color: Colors.white, fontSize: 12.5),
                       ),
                       backgroundColor: AppTheme.safe,
+                      duration: const Duration(seconds: 2),
                     ),
                   );
+                  context.push('/simulation');
                 },
                 child: Text(
-                  'Navigate',
+                  'Activate Green Corridor in Simulator',
                   style: GoogleFonts.outfit(
                     fontWeight: FontWeight.bold,
-                    fontSize: 15,
+                    fontSize: 14.5,
                   ),
                 ),
               ),

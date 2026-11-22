@@ -69,35 +69,35 @@ class NavigationShell extends StatelessWidget {
                 );
               },
               destinations: const [
-                // 1. Dashboard Tab
+                // 1. Dashboard Tab (index 0)
                 NavigationDestination(
                   icon: Icon(Icons.grid_view_outlined, color: Color(0xFF64748B), size: 22),
                   selectedIcon: Icon(Icons.grid_view_rounded, color: Color(0xFFE45D3F), size: 22),
                   label: 'Dashboard',
                 ),
-                // 2. Vehicles & Misbehavior AI Detection Tab
+                // 2. Vehicles & Misbehavior AI Detection Tab (index 1)
                 NavigationDestination(
                   icon: Icon(Icons.shield_outlined, color: Color(0xFF64748B), size: 22),
                   selectedIcon: Icon(Icons.shield_rounded, color: Color(0xFFE45D3F), size: 22),
                   label: 'Detection',
                 ),
-                // 3. Live Highway V2X Simulator Tab
-                NavigationDestination(
-                  icon: Icon(Icons.directions_car_outlined, color: Color(0xFF64748B), size: 22),
-                  selectedIcon: Icon(Icons.directions_car_rounded, color: Color(0xFFE45D3F), size: 22),
-                  label: 'Simulator',
-                ),
-                // 4. Emergency Priority & Detours Tab
+                // 3. Emergency Priority & Detours Tab (index 2)
                 NavigationDestination(
                   icon: Icon(Icons.alt_route_rounded, color: Color(0xFF64748B), size: 22),
                   selectedIcon: Icon(Icons.alt_route_rounded, color: Color(0xFFE45D3F), size: 22),
                   label: 'Emergency',
                 ),
-                // 5. Real-Time Alerts Tab
+                // 4. Real-Time Alerts Tab (index 3)
                 NavigationDestination(
                   icon: Icon(Icons.notifications_none_rounded, color: Color(0xFF64748B), size: 22),
                   selectedIcon: Icon(Icons.notifications_active_rounded, color: Color(0xFFE45D3F), size: 22),
                   label: 'Alerts',
+                ),
+                // 5. Admin Profile Tab (index 4 - Most Right)
+                NavigationDestination(
+                  icon: Icon(Icons.person_outline_rounded, color: Color(0xFF64748B), size: 22),
+                  selectedIcon: Icon(Icons.person_rounded, color: Color(0xFFE45D3F), size: 22),
+                  label: 'Profile',
                 ),
               ],
             ),

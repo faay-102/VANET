@@ -121,7 +121,7 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
     final isAheadDangerous = isSameLane && dy < 0 && dy > -180.0;
     final isCritClose = isSameLane && dy < 0 && dy > -65.0;
 
-    if (_aiAutopilot && _currentlyDragging != 'host') {
+    if (_aiAutopilot) {
       if (_interactiveCarType == 'ambulance') {
         // Preemption Protocol: Siren detected -> Yield to Right Lane (Lane 3)
         _hostLaneIndex = 1;
@@ -190,58 +190,26 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
     }
 
     // Smooth physical position interpolation (spring-damping)
-    if (_currentlyDragging != 'host') {
-      _trainedCarCurrentX += (_trainedCarLaneOffset - _trainedCarCurrentX) * 0.12;
-    }
+    _trainedCarCurrentX += (_trainedCarLaneOffset - _trainedCarCurrentX) * 0.12;
 
     setState(() {});
   }
 
-  // --- Smart Touch & Drag Handlers: Move whichever car you touch! ---
+  // --- Scenario Vehicle Drag Handler (Host is 100% Autonomous AI) ---
   void _onPanStart(DragStartDetails details) {
-    final size = MediaQuery.of(context).size;
-    final cx = size.width * 0.5;
-    final playerY = size.height * 0.55;
-    final hostPos = Offset(cx + _trainedCarCurrentX, playerY);
-    final targetPos = _interactiveCarPos ?? Offset(cx, size.height * 0.30);
-
-    final dHost = (details.localPosition - hostPos).distance;
-    final dChallenger = (details.localPosition - targetPos).distance;
-
-    // If touch is closer to Host (or within 75px), user is directly touching Host!
-    if (dHost < 75.0 || (dHost < dChallenger && _activeControl == 'host')) {
-      _currentlyDragging = 'host';
-      _activeControl = 'host';
-    } else {
-      _currentlyDragging = 'challenger';
-      _activeControl = 'challenger';
-    }
+    _currentlyDragging = 'challenger';
     setState(() {});
   }
 
   void _onPanUpdate(DragUpdateDetails details) {
     final size = MediaQuery.of(context).size;
-    final cx = size.width * 0.5;
-    final roadWidth = math.min(size.width * 0.90, 340.0);
-    final laneWidth = roadWidth / 3.0;
-    final maxOffset = (roadWidth * 0.5) - 30.0;
-
-    if (_currentlyDragging == 'host') {
-      // Direct Touch Drag on Host Car!
-      setState(() {
-        _trainedCarCurrentX = (details.localPosition.dx - cx).clamp(-maxOffset, maxOffset);
-        _trainedCarLaneOffset = _trainedCarCurrentX;
-        _hostLaneIndex = (_trainedCarCurrentX / (laneWidth * 0.75)).round().clamp(-1, 1);
-      });
-    } else {
-      // Direct Touch Drag on Challenger Car!
-      setState(() {
-        _interactiveCarPos = Offset(
-          details.localPosition.dx.clamp(30.0, size.width - 30.0),
-          details.localPosition.dy.clamp(80.0, size.height - 120.0),
-        );
-      });
-    }
+    // User directly positions the Challenge/Scenario vehicle on the highway
+    setState(() {
+      _interactiveCarPos = Offset(
+        details.localPosition.dx.clamp(30.0, size.width - 30.0),
+        details.localPosition.dy.clamp(80.0, size.height - 120.0),
+      );
+    });
   }
 
   void _onPanEnd(DragEndDetails details) {
@@ -355,6 +323,15 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
                     ),
                     child: Row(
                       children: [
+                        if (Navigator.of(context).canPop()) ...[
+                          IconButton(
+                            icon: const Icon(Icons.arrow_back_rounded, color: Color(0xFF0F172A), size: 20),
+                            onPressed: () => Navigator.of(context).pop(),
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
                         Container(
                           padding: const EdgeInsets.all(7),
                           decoration: BoxDecoration(
@@ -466,7 +443,7 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
 
                   const SizedBox(height: 8),
 
-                  // ACTIVE CAR CONTROL SWITCHER & AUTOPILOT TOGGLE (Responsive Wrap)
+                  // 🔹 QUICK ATTACK & SCENARIO INJECTOR (Host is 100% Autonomous AI)
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
@@ -474,100 +451,49 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: const Color(0xFFE2E8F0)),
                     ),
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      alignment: WrapAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'CONTROL:',
-                              style: GoogleFonts.outfit(fontSize: 9.5, fontWeight: FontWeight.bold, color: const Color(0xFF64748B)),
-                            ),
-                            const SizedBox(width: 6),
-                            // Host Toggle Pill
-                            InkWell(
-                              onTap: () => setState(() => _activeControl = 'host'),
-                              borderRadius: BorderRadius.circular(6),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: _activeControl == 'host' ? const Color(0xFF7C3AED) : Colors.white,
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: _activeControl == 'host' ? const Color(0xFF7C3AED) : const Color(0xFFCBD5E1)),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.touch_app_rounded, size: 12, color: _activeControl == 'host' ? Colors.white : const Color(0xFF7C3AED)),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      'Host',
-                                      style: GoogleFonts.outfit(fontSize: 10.5, fontWeight: FontWeight.bold, color: _activeControl == 'host' ? Colors.white : const Color(0xFF0F172A)),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            // Challenger Toggle Pill
-                            InkWell(
-                              onTap: () => setState(() => _activeControl = 'challenger'),
-                              borderRadius: BorderRadius.circular(6),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: _activeControl == 'challenger' ? const Color(0xFFDC2626) : Colors.white,
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: _activeControl == 'challenger' ? const Color(0xFFDC2626) : const Color(0xFFCBD5E1)),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.touch_app_rounded, size: 12, color: _activeControl == 'challenger' ? Colors.white : const Color(0xFFDC2626)),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      'Challenger',
-                                      style: GoogleFonts.outfit(fontSize: 10.5, fontWeight: FontWeight.bold, color: _activeControl == 'challenger' ? Colors.white : const Color(0xFF0F172A)),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        // Autopilot Toggle
-                        InkWell(
-                          onTap: () => setState(() => _aiAutopilot = !_aiAutopilot),
-                          borderRadius: BorderRadius.circular(6),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: _aiAutopilot ? const Color(0xFF059669).withOpacity(0.12) : const Color(0xFFF1F5F9),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: _aiAutopilot ? const Color(0xFF059669) : const Color(0xFFCBD5E1)),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  _aiAutopilot ? Icons.smart_toy_rounded : Icons.smart_toy_outlined,
-                                  size: 12,
-                                  color: _aiAutopilot ? const Color(0xFF059669) : const Color(0xFF64748B),
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  _aiAutopilot ? 'AI Autopilot: ON' : 'AI Autopilot: OFF',
-                                  style: GoogleFonts.outfit(fontSize: 10, fontWeight: FontWeight.bold, color: _aiAutopilot ? const Color(0xFF059669) : const Color(0xFF64748B)),
-                                ),
-                              ],
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      physics: const BouncingScrollPhysics(),
+                      child: Row(
+                        children: [
+                          Text(
+                            'INJECT SCENARIO:',
+                            style: GoogleFonts.outfit(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.bold,
+                              color: const Color(0xFF64748B),
                             ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 8),
+                          _buildScenarioChip(
+                            label: 'Normal Car',
+                            color: const Color(0xFF059669),
+                            isSelected: _interactiveCarType == 'civilian',
+                            onTap: () => _selectVehicleType('civilian', 'CIV-102 (Normal)', 60.0),
+                          ),
+                          const SizedBox(width: 6),
+                          _buildScenarioChip(
+                            label: 'Speed Attack',
+                            color: const Color(0xFFDC2626),
+                            isSelected: _interactiveCarType == 'speed_attack' && _interactiveCarSpeed > 100,
+                            onTap: () => _selectVehicleType('speed_attack', 'ATK-707 (Speed Anomaly)', 135.0),
+                          ),
+                          const SizedBox(width: 6),
+                          _buildScenarioChip(
+                            label: 'Sudden Brake',
+                            color: const Color(0xFFD97706),
+                            isSelected: _interactiveCarSpeed < 30,
+                            onTap: () => _selectVehicleType('speed_attack', 'ATK-305 (EventualStop)', 15.0),
+                          ),
+                          const SizedBox(width: 6),
+                          _buildScenarioChip(
+                            label: 'Ambulance',
+                            color: const Color(0xFF2563EB),
+                            isSelected: _interactiveCarType == 'ambulance',
+                            onTap: () => _selectVehicleType('ambulance', 'AMB-911 (Priority Corridor)', 85.0),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -575,50 +501,7 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
             ),
           ),
 
-          // 3. FLOATING ON-SCREEN STEERING CONTROLS (D-PAD)
-          Positioned(
-            right: 14,
-            bottom: 96,
-            child: Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.95),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.10),
-                    blurRadius: 14,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    _activeControl == 'host' ? 'STEER HOST' : 'STEER CHALLENGER',
-                    style: GoogleFonts.outfit(
-                      fontSize: 9,
-                      fontWeight: FontWeight.bold,
-                      color: _activeControl == 'host' ? const Color(0xFF7C3AED) : const Color(0xFFDC2626),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  _dpadBtn(Icons.arrow_upward_rounded, () => _moveCar(0, -35), 'Forward / Accel'),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _dpadBtn(Icons.arrow_back_rounded, () => _moveCar(-45, 0), 'Shift Left'),
-                      const SizedBox(width: 8),
-                      _dpadBtn(Icons.arrow_forward_rounded, () => _moveCar(45, 0), 'Shift Right'),
-                    ],
-                  ),
-                  _dpadBtn(Icons.arrow_downward_rounded, () => _moveCar(0, 35), 'Brake / Reverse'),
-                ],
-              ),
-            ),
-          ),
+          // 3. (Manual D-Pad Removed: Host is 100% Autonomous AI-Controlled)
 
           // 4. BOTTOM VANET HIGHWAY METRICS HUD (Horizontal Scrollable for Mobile)
           Positioned(
@@ -644,7 +527,7 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
                 physics: const BouncingScrollPhysics(),
                 child: Row(
                   children: [
-                    _statTile('ACTIVE DRIVER', _activeControl == 'host' ? 'Host (Purple)' : 'Challenger', const Color(0xFF0F172A), Icons.touch_app_rounded),
+                    _statTile('EGO VEHICLE', 'Autonomous AI', const Color(0xFF7C3AED), Icons.smart_toy_rounded),
                     const SizedBox(width: 14),
                     Container(height: 28, width: 1, color: const Color(0xFFE2E8F0)),
                     const SizedBox(width: 14),
@@ -663,6 +546,47 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildScenarioChip({
+    required String label,
+    required Color color,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: isSelected ? color : Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: isSelected ? color : const Color(0xFFCBD5E1),
+            width: 1.0,
+          ),
+          boxShadow: isSelected
+              ? [
+                  BoxShadow(
+                    color: color.withOpacity(0.25),
+                    blurRadius: 4,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : null,
+        ),
+        child: Text(
+          label,
+          style: GoogleFonts.outfit(
+            color: isSelected ? Colors.white : const Color(0xFF334155),
+            fontSize: 10.5,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
       ),
     );
   }

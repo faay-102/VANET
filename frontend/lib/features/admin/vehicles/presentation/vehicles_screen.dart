@@ -39,6 +39,21 @@ class VehiclesScreen extends ConsumerWidget {
           ),
         ),
         actions: [
+          IconButton(
+            tooltip: 'Trust Management Engine',
+            icon: const Icon(Icons.verified_user_outlined, color: AppTheme.textPrimary, size: 21),
+            onPressed: () => context.push('/trust'),
+          ),
+          IconButton(
+            tooltip: 'AI Model Lab',
+            icon: const Icon(Icons.science_outlined, color: AppTheme.textPrimary, size: 21),
+            onPressed: () => context.push('/model-lab'),
+          ),
+          IconButton(
+            tooltip: 'Live Highway Simulator',
+            icon: const Icon(Icons.directions_car_outlined, color: AppTheme.textPrimary, size: 21),
+            onPressed: () => context.push('/simulation'),
+          ),
           // Add Custom Vehicle for Testing
           Padding(
             padding: const EdgeInsets.only(right: 12.0),

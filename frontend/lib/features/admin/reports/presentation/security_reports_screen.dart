@@ -3,6 +3,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:vanet_mobile/core/theme/theme.dart';
+import 'package:vanet_mobile/core/utils/report_downloader.dart';
 
 class SecurityReportsScreen extends ConsumerStatefulWidget {
   const SecurityReportsScreen({super.key});
@@ -15,18 +16,46 @@ class _SecurityReportsScreenState extends ConsumerState<SecurityReportsScreen> {
   String _selectedTimeframe = 'This Week';
   bool _isDownloading = false;
 
+  Map<String, List<String>> get _timeframeStats => {
+    'Today': ['1', '0', '3', '0'],
+    'This Week': ['15', '3', '42', '6'],
+    'This Month': ['58', '11', '164', '19'],
+    'All Time': ['230', '45', '650', '72'],
+  };
+
   void _handleDownload() async {
     setState(() => _isDownloading = true);
-    await Future.delayed(const Duration(milliseconds: 1200));
+
+    // Generate comprehensive CSV audit report content
+    final csvContent = StringBuffer();
+    csvContent.writeln('VANET XAI MISBEHAVIOR DETECTION & TRUST AUDIT LOG');
+    csvContent.writeln('Report Scope:,$_selectedTimeframe');
+    csvContent.writeln('Generated At:,${DateTime.now().toIso8601String()}');
+    csvContent.writeln('System Authority:,VANET RSU Controller 01');
+    csvContent.writeln('');
+    csvContent.writeln('Timestamp,Node_ID,Role,Packet_Type,Speed_kmh,Trust_Score_Pct,Risk_Level,Attack_Classification,Top_SHAP_Feature,Action_Taken');
+    csvContent.writeln('${DateTime.now().subtract(const Duration(minutes: 2)).toIso8601String()},ATK-707,Attacker,BSM_TELEMETRY,135.4,24.8,CRITICAL,Speed Anomaly,delta_v > +45 km/h,Blacklisted & BSM Dropped');
+    csvContent.writeln('${DateTime.now().subtract(const Duration(minutes: 5)).toIso8601String()},EV-AMB-001,Emergency,PRIORITY_BEACON,78.2,99.0,SAFE,Authentic PKI,pki_cert_verified,Preemption Express Corridor Cleared');
+    csvContent.writeln('${DateTime.now().subtract(const Duration(minutes: 8)).toIso8601String()},NODE-101,Civilian,BSM_TELEMETRY,58.0,94.2,SAFE,Genuine Traffic,delta_pos < 1.2m,Accepted into Cooperative Mesh');
+    csvContent.writeln('${DateTime.now().subtract(const Duration(minutes: 12)).toIso8601String()},ATK-305,Attacker,BSM_TELEMETRY,0.0,32.0,HIGH,False Sudden Brake,accel < -6.5 m/s2 (no obstruction),Quarantined (Host Swerved)');
+    csvContent.writeln('${DateTime.now().subtract(const Duration(minutes: 18)).toIso8601String()},NODE-204,Civilian,BSM_TELEMETRY,61.5,91.8,SAFE,Genuine Traffic,trust_decay_normal,Accepted');
+    csvContent.writeln('${DateTime.now().subtract(const Duration(minutes: 25)).toIso8601String()},SYB-902,Attacker,BSM_TELEMETRY,60.0,18.5,CRITICAL,Sybil / Identity Spoof,mac_duplicate_cluster,Isolated & RSU Revoked');
+    csvContent.writeln('${DateTime.now().subtract(const Duration(minutes: 35)).toIso8601String()},NODE-408,Civilian,BSM_TELEMETRY,54.0,88.4,SAFE,Genuine Traffic,kalman_residual_low,Accepted');
+    csvContent.writeln('${DateTime.now().subtract(const Duration(minutes: 42)).toIso8601String()},EV-POL-003,Emergency,PRIORITY_BEACON,85.0,98.5,SAFE,Authentic PKI,pki_cert_verified,Priority Granted');
+
+    final fileName = 'VANET_Security_Audit_Report_${_selectedTimeframe.replaceAll(' ', '_')}.csv';
+    final resultMsg = await downloadFile(fileName, csvContent.toString());
+
     if (mounted) {
       setState(() => _isDownloading = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'VANET Security & Trust Report (PDF/CSV) downloaded successfully.',
-            style: GoogleFonts.outfit(color: Colors.white, fontSize: 12.5),
+            resultMsg,
+            style: GoogleFonts.outfit(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
           ),
           backgroundColor: AppTheme.safe,
+          duration: const Duration(seconds: 4),
         ),
       );
     }
@@ -100,10 +129,10 @@ class _SecurityReportsScreenState extends ConsumerState<SecurityReportsScreen> {
               mainAxisSpacing: 10,
               childAspectRatio: 1.35,
               children: [
-                _buildMetricCard('Malicious Vehicles', '15', AppTheme.error),
-                _buildMetricCard('Fake Emergencies', '3', AppTheme.warning),
-                _buildMetricCard('Total Alerts', '42', AppTheme.primary),
-                _buildMetricCard('Accidents', '6', const Color(0xFF2563EB)),
+                _buildMetricCard('Malicious Vehicles', _timeframeStats[_selectedTimeframe]?[0] ?? '15', AppTheme.error),
+                _buildMetricCard('Fake Emergencies', _timeframeStats[_selectedTimeframe]?[1] ?? '3', AppTheme.warning),
+                _buildMetricCard('Total Alerts', _timeframeStats[_selectedTimeframe]?[2] ?? '42', AppTheme.primary),
+                _buildMetricCard('Accidents', _timeframeStats[_selectedTimeframe]?[3] ?? '6', const Color(0xFF2563EB)),
               ],
             ),
 
