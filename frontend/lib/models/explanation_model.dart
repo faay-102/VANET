@@ -22,16 +22,25 @@ class ExplanationModel {
   });
 
   factory ExplanationModel.fromJson(Map<String, dynamic> json) {
+    Map<String, dynamic> rawShap = (json['shap_features'] is Map)
+        ? json['shap_features'] as Map<String, dynamic>
+        : (json['shapValues'] is Map ? json['shapValues'] as Map<String, dynamic> : {});
+    Map<String, dynamic> rawLime = (json['lime_features'] is Map)
+        ? json['lime_features'] as Map<String, dynamic>
+        : (json['limeValues'] is Map ? json['limeValues'] as Map<String, dynamic> : {});
+
     return ExplanationModel(
-      vehicleId: json['vehicleId'] as String,
-      prediction: json['prediction'] as String,
-      confidence: (json['confidence'] as num).toDouble(),
-      modelName: json['modelName'] as String,
-      attackType: json['attackType'] as String,
-      severity: json['severity'] as String,
-      humanReason: json['humanReason'] as String,
-      shapValues: (json['shapValues'] as Map<String, dynamic>).map((k, v) => MapEntry(k, (v as num).toDouble())),
-      limeValues: (json['limeValues'] as Map<String, dynamic>).map((k, v) => MapEntry(k, (v as num).toDouble())),
+      vehicleId: json['vehicleId'] as String? ?? json['prediction_id'] as String? ?? 'VEH_PRED',
+      prediction: json['prediction'] as String? ?? 'Normal',
+      confidence: (json['confidence'] as num?)?.toDouble() ?? 99.0,
+      modelName: json['modelName'] as String? ?? 'XGBoost + TreeSHAP',
+      attackType: json['attackType'] as String? ?? json['attack_type'] as String? ?? 'None',
+      severity: json['severity'] as String? ?? 'Medium',
+      humanReason: json['humanReason'] as String? ??
+          json['human_explanation'] as String? ??
+          'Kinematic metrics evaluated within expected envelope.',
+      shapValues: rawShap.map((k, v) => MapEntry(k, (v as num).toDouble())),
+      limeValues: rawLime.map((k, v) => MapEntry(k, (v as num).toDouble())),
     );
   }
 

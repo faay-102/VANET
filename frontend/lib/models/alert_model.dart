@@ -19,13 +19,15 @@ class AlertModel {
 
   factory AlertModel.fromJson(Map<String, dynamic> json) {
     return AlertModel(
-      id: json['id'] as String,
-      category: json['category'] as String,
-      title: json['title'] as String,
-      description: json['description'] as String,
-      timestamp: DateTime.parse(json['timestamp'] as String),
-      severity: json['severity'] as String,
-      vehicleId: json['vehicleId'] as String?,
+      id: json['id'] as String? ?? 'A-00',
+      category: json['category'] as String? ?? 'Security',
+      title: json['title'] as String? ?? 'System Alert',
+      description: json['description'] as String? ?? json['subtitle'] as String? ?? '',
+      timestamp: json['timestamp'] != null
+          ? DateTime.tryParse(json['timestamp'].toString()) ?? DateTime.now()
+          : DateTime.now(),
+      severity: json['severity'] as String? ?? 'Medium',
+      vehicleId: json['vehicleId'] as String? ?? json['vehicle_id'] as String?,
     );
   }
 
