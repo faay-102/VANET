@@ -121,7 +121,6 @@ def verify_routing():
 
     # Test accident detour
     print("\n[4] Accident Detour Test (Blocking ROAD_DC):")
-    from app.services.emergency.fake_emergency_detector import FakeEmergencyDetector
     from app.services.routing.accident_analyzer import AccidentAnalyzer
     acc_analyzer = AccidentAnalyzer()
     acc_analyzer.register_accident_on_road(graph, "ROAD_DC")

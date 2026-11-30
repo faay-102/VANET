@@ -4,6 +4,7 @@ from app.database.store import VEHICLES, TRUST_SCORES, EMERGENCY_VEHICLES, ALERT
 router = APIRouter()
 
 @router.get("/dashboard")
+@router.get("/overview")
 def get_dashboard_analytics():
     # 1. Total registered vehicles
     total_vehicles = len(VEHICLES)
