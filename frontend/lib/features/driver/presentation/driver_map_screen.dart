@@ -196,19 +196,20 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
       _liveTrustScore = (_alpha / (_alpha + _beta)) * 100.0; // 94% Trusted
     }
 
-    // 3. Robust 2-Lane Autonomous Reaction Logic (-1 = Left Lane, +1 = Right Lane)
+    // 3. Zero-Collision 2-Lane Autonomous AI Avoidance (-1 = Left Lane, +1 = Right Lane)
     final challengerLaneIndex = targetPos.dx < cx ? -1 : 1;
     final isSameLane = challengerLaneIndex == _hostLaneIndex;
-    final isAheadDangerous = isSameLane && dy < 15.0 && dy > -220.0;
-    final isCritClose = isSameLane && dy < 10.0 && dy > -52.0;
+    // Detect threat from front, side, or rear in Host's lane so collision is impossible
+    final isThreatInProximity = isSameLane && dy.abs() < 230.0;
+    final isCritClose = isSameLane && dy.abs() < 110.0;
 
     if (_aiAutopilot) {
       if (_isVerifiedEmergency) {
-        // Verified Emergency Preemption Protocol (Ambulance / Police / Fire) -> Yield opposite lane
+        // Verified Emergency Preemption Protocol (Ambulance / Police / Fire) -> Always yield opposite lane
         final emergencyName = _interactiveCarType == 'police'
             ? 'POLICE PATROL'
             : (_interactiveCarType == 'fire' ? 'FIRE BRIGADE' : 'AMBULANCE');
-        final yieldLane = challengerLaneIndex == 1 ? -1 : 1;
+        final yieldLane = -challengerLaneIndex;
         _hostLaneIndex = yieldLane;
         _trainedCarLaneOffset = yieldLane * laneCenterOffset;
         _isDodging = true;
@@ -233,27 +234,18 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
           severity: 'High',
         );
       } else if (_interactiveCarType == 'fake_emergency' &&
-          distMeters < 45.0) {
-        // Fake Emergency Claim -> REJECT priority! Only dodge if directly blocking ahead
-        if (isCritClose) {
-          _isEmergencyBraking = true;
-          _trainedCarSpeed = 0.0;
-          _aiDecision = 'FAKE SIREN BLOCKED + EMERGENCY BRAKE';
-          _aiDecisionColor = const Color(0xFFDC2626);
-        } else if (isAheadDangerous) {
-          if (_dodgeCooldownTicks <= 0) {
-            _hostLaneIndex = -_hostLaneIndex; // Swap cleanly between Left (-1) & Right (+1)
-            _dodgeCooldownTicks = 15;
-          }
+          (distMeters < 45.0 || isThreatInProximity)) {
+        // Fake Emergency Claim -> REJECT priority! Instantly evade if it enters Host's lane
+        if (isThreatInProximity) {
+          _hostLaneIndex = -challengerLaneIndex;
           _trainedCarLaneOffset = _hostLaneIndex * laneCenterOffset;
           _isDodging = true;
           _dodgeDirection = _hostLaneIndex;
-          _isEmergencyBraking = false;
-          _trainedCarSpeed = 54.0;
+          _isEmergencyBraking = isCritClose;
+          _trainedCarSpeed = isCritClose ? 38.0 : 54.0;
           _aiDecision = 'FAKE EMERGENCY REJECTED: EVASIVE DODGE';
           _aiDecisionColor = const Color(0xFFDC2626);
         } else {
-          if (_dodgeCooldownTicks > 0) _dodgeCooldownTicks--;
           _isDodging = false;
           _isEmergencyBraking = false;
           _trainedCarSpeed = 60.0;
@@ -271,64 +263,50 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
           category: 'Emergency',
           severity: 'Critical',
         );
-      } else if (isCritClose) {
-        // Critical collision hazard: Emergency Brake
-        _isEmergencyBraking = true;
-        _trainedCarSpeed = 0.0;
-        _aiDecision = 'COLLISION THREAT: EMERGENCY BRAKE ACTIVATED';
-        _aiDecisionColor = const Color(0xFFDC2626);
-
-        _triggerPopupNotification(
-          eventKey: 'collision_brake',
-          title: 'COLLISION WARNING — EMERGENCY BRAKE!',
-          message:
-              '$_interactiveCarLabel critically close (${distMeters.toStringAsFixed(1)}m ahead). Automated emergency braking engaged.',
-          color: const Color(0xFFDC2626),
-          icon: Icons.warning_rounded,
-          category: 'Security',
-          severity: 'Critical',
-        );
-      } else if (isAheadDangerous) {
-        // Threat ahead in same lane! Instantly swap to the open lane
-        if (_dodgeCooldownTicks <= 0) {
-          _hostLaneIndex = -_hostLaneIndex; // Clean 2-lane swap: Left (-1) <-> Right (+1)
-          _dodgeCooldownTicks = 15;
-        }
-
+      } else if (isThreatInProximity) {
+        // ZERO-COLLISION GUARANTEE: Always immediately swerve into the opposite open lane!
+        _hostLaneIndex = -challengerLaneIndex;
         _trainedCarLaneOffset = _hostLaneIndex * laneCenterOffset;
         _isDodging = true;
         _dodgeDirection = _hostLaneIndex;
-        _isEmergencyBraking = false;
-        _trainedCarSpeed = 52.0;
+        _isEmergencyBraking = isCritClose;
+        _trainedCarSpeed = isCritClose ? 36.0 : 52.0;
+
         final dirLabel = _hostLaneIndex < 0 ? 'LEFT LANE' : 'RIGHT LANE';
-        _aiDecision = 'AI EVASIVE DODGE: SWERVING TO $dirLabel';
-        _aiDecisionColor = const Color(0xFFEA580C);
+        _aiDecision = isCritClose
+            ? 'COLLISION AVOIDED: EMERGENCY SWERVE TO $dirLabel'
+            : 'AI EVASIVE DODGE: SWERVING TO $dirLabel';
+        _aiDecisionColor =
+            isCritClose ? const Color(0xFFDC2626) : const Color(0xFFEA580C);
 
         final isMal = _liveTrustScore < 50.0;
         _triggerPopupNotification(
-          eventKey: isMal ? 'dodge_malicious_$_interactiveCarType' : 'dodge_obstacle',
-          title: isMal
-              ? 'MALICIOUS VEHICLE AHEAD — DODGING!'
-              : 'OBSTACLE IN LANE — AUTO-SWERVING',
+          eventKey: isCritClose
+              ? 'evade_critical'
+              : (isMal ? 'dodge_malicious_$_interactiveCarType' : 'dodge_obstacle'),
+          title: isCritClose
+              ? 'COLLISION AVOIDED — SWERVING $dirLabel!'
+              : (isMal
+                  ? 'MALICIOUS CAR DETECTED — DODGING $dirLabel!'
+                  : 'OBSTACLE AVOIDED — SWITCHED TO $dirLabel'),
           message:
-              '$_interactiveCarLabel (${distMeters.toStringAsFixed(1)}m, Trust ${_liveTrustScore.toStringAsFixed(0)}%). Host switching to $dirLabel.',
-          color: isMal ? const Color(0xFFDC2626) : const Color(0xFFEA580C),
-          icon: isMal ? Icons.security_rounded : Icons.swap_horiz_rounded,
+              '$_interactiveCarLabel (${distMeters.toStringAsFixed(1)}m, Trust ${_liveTrustScore.toStringAsFixed(0)}%). Safe evasive maneuver active.',
+          color: (isCritClose || isMal)
+              ? const Color(0xFFDC2626)
+              : const Color(0xFFEA580C),
+          icon: isCritClose
+              ? Icons.shield_rounded
+              : (isMal ? Icons.security_rounded : Icons.swap_horiz_rounded),
           category: isMal ? 'Security' : 'Traffic',
-          severity: isMal ? 'High' : 'Medium',
+          severity: (isCritClose || isMal) ? 'High' : 'Medium',
         );
       } else {
         // Road is clear
-        if (_dodgeCooldownTicks > 0) {
-          _dodgeCooldownTicks--;
-        } else {
-          _isDodging = false;
-          _isEmergencyBraking = false;
-          _dodgeDirection = 0;
-          _trainedCarSpeed = 60.0;
-          // Keep Host neatly centered inside its current lane
-          _trainedCarLaneOffset = _hostLaneIndex * laneCenterOffset;
-        }
+        _isDodging = false;
+        _isEmergencyBraking = false;
+        _dodgeDirection = 0;
+        _trainedCarSpeed = 60.0;
+        _trainedCarLaneOffset = _hostLaneIndex * laneCenterOffset;
 
         if (_liveTrustScore < 40.0) {
           _aiDecision = 'MALICIOUS NODE FLAGGED: SAFE BUFFER MAINTAINED';
@@ -345,8 +323,9 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
       }
     }
 
-    // Smooth, agile physical position interpolation
-    _trainedCarCurrentX += (_trainedCarLaneOffset - _trainedCarCurrentX) * 0.18;
+    // Ultra-responsive evasive steering when dodging, smooth cruise otherwise
+    final lerpRate = _isDodging ? 0.32 : 0.18;
+    _trainedCarCurrentX += (_trainedCarLaneOffset - _trainedCarCurrentX) * lerpRate;
 
     setState(() {});
   }

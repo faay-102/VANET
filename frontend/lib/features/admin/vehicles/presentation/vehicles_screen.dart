@@ -25,36 +25,31 @@ class VehiclesScreen extends ConsumerWidget {
     return Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(
-        backgroundColor: AppTheme.surface,
+        backgroundColor: AppTheme.background,
         elevation: 0,
         scrolledUnderElevation: 0,
-        centerTitle: false,
+        centerTitle: true,
+        automaticallyImplyLeading: false,
         title: Text(
           'Vehicle Detection',
           style: GoogleFonts.outfit(
-            fontSize: 16.5,
+            fontSize: 18,
             fontWeight: FontWeight.bold,
-            color: AppTheme.textPrimary,
+            color: AppTheme.primary,
           ),
         ),
         actions: [
           IconButton(
-            tooltip: 'Trust Management Engine',
+            tooltip: 'Trust Management',
             icon: const Icon(Icons.verified_user_outlined,
-                color: AppTheme.textPrimary, size: 21),
+                color: AppTheme.primary, size: 21),
             onPressed: () => context.push('/trust'),
           ),
           IconButton(
             tooltip: 'AI Model Lab',
             icon: const Icon(Icons.science_outlined,
-                color: AppTheme.textPrimary, size: 21),
+                color: AppTheme.primary, size: 21),
             onPressed: () => context.push('/model-lab'),
-          ),
-          IconButton(
-            tooltip: 'Live Highway Simulator',
-            icon: const Icon(Icons.directions_car_outlined,
-                color: AppTheme.textPrimary, size: 21),
-            onPressed: () => context.push('/simulation'),
           ),
           // Add Custom Vehicle for Testing
           Padding(
@@ -581,7 +576,7 @@ class VehiclesScreen extends ConsumerWidget {
                   const SizedBox(height: 12),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: Text('Emergency Vehicle (Ambulance)',
+                    title: Text('Emergency Vehicle',
                         style: GoogleFonts.outfit(
                             fontSize: 13, fontWeight: FontWeight.w600)),
                     value: isEmergency,

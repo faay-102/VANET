@@ -10,10 +10,23 @@ class MyVehicleScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(driverProvider);
+    final notifier = ref.read(driverProvider.notifier);
 
     return Scaffold(
+      backgroundColor: AppTheme.background,
       appBar: AppBar(
-        title: Text('My Vehicle & OBU Trust', style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
+        backgroundColor: AppTheme.background,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: true,
+        title: Text(
+          'My Vehicle & OBU',
+          style: GoogleFonts.outfit(
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+            color: AppTheme.primary,
+          ),
+        ),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
@@ -59,6 +72,51 @@ class MyVehicleScreen extends ConsumerWidget {
 
             const SizedBox(height: 16),
 
+            // Interactive OBU Speed Control
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppTheme.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppTheme.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Live OBU Speed Telemetry',
+                        style: GoogleFonts.outfit(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                          color: AppTheme.primary,
+                        ),
+                      ),
+                      Text(
+                        '${state.currentSpeed.toInt()} km/h',
+                        style: GoogleFonts.outfit(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Slider(
+                    value: state.currentSpeed.clamp(0.0, 140.0),
+                    min: 0.0,
+                    max: 140.0,
+                    activeColor: AppTheme.primary,
+                    onChanged: (v) => notifier.updateSpeed(v),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 16),
+
             // Trust Score Breakdown
             Container(
               padding: const EdgeInsets.all(16),
@@ -70,7 +128,14 @@ class MyVehicleScreen extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('VANET Trust Score Analysis', style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 14)),
+                  Text(
+                    'VANET Trust Score Analysis',
+                    style: GoogleFonts.outfit(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                      color: AppTheme.primary,
+                    ),
+                  ),
                   const SizedBox(height: 12),
                   _trustMetricRow('Direct Evaluation (V2V Consensus)', '96%', 0.96, AppTheme.safe),
                   const SizedBox(height: 10),

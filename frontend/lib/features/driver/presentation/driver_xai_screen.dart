@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:vanet_mobile/core/theme/theme.dart';
 
-class DriverXAIScreen extends StatelessWidget {
+class DriverXAIScreen extends StatefulWidget {
   final String vehicleId;
 
   const DriverXAIScreen({
@@ -11,46 +11,209 @@ class DriverXAIScreen extends StatelessWidget {
   });
 
   @override
+  State<DriverXAIScreen> createState() => _DriverXAIScreenState();
+}
+
+class _DriverXAIScreenState extends State<DriverXAIScreen> {
+  int _selectedScenario = 0; // 0: EventualStop, 1: Speed Anomaly, 2: Normal
+
+  final List<Map<String, dynamic>> _scenarios = [
+    {
+      'chip': 'EventualStop',
+      'title': 'Malicious — EventualStop (Attack 16)',
+      'isMalicious': true,
+      'confidence': 99.9,
+      'trust': 71.0,
+      'summary':
+          'Vehicle reported 8.4 m/s speed while GPS position remained completely frozen (0.0m displacement).',
+      'advice': 'Maintain 25m buffer and ignore collision broadcasts from this node.',
+      'bars': [
+        {'name': 'delta_pos_magnitude', 'val': 3.12, 'max': 3.5},
+        {'name': 'speed_mag2', 'val': 1.47, 'max': 3.5},
+        {'name': 'pos_residual', 'val': 0.87, 'max': 3.5},
+        {'name': 'delta_spd_magnitude', 'val': 0.54, 'max': 3.5},
+        {'name': 'acceleration_magnitude', 'val': 0.22, 'max': 3.5},
+      ],
+    },
+    {
+      'chip': 'Speed Spike',
+      'title': 'Malicious — Kinematic Speed Anomaly',
+      'isMalicious': true,
+      'confidence': 97.4,
+      'trust': 54.0,
+      'summary':
+          'Abrupt acceleration spike (+18.4 m/s²) exceeds physical sedan dynamics envelope.',
+      'advice': 'Flagged by XGBoost; autonomous lane-dodge readiness elevated.',
+      'bars': [
+        {'name': 'acceleration_magnitude', 'val': 2.80, 'max': 3.5},
+        {'name': 'delta_spd_magnitude', 'val': 1.45, 'max': 3.5},
+        {'name': 'speed_mag2', 'val': 0.55, 'max': 3.5},
+        {'name': 'pos_residual', 'val': 0.20, 'max': 3.5},
+        {'name': 'delta_pos_magnitude', 'val': 0.10, 'max': 3.5},
+      ],
+    },
+    {
+      'chip': 'Normal Car',
+      'title': 'Trusted — Compliant Telemetry',
+      'isMalicious': false,
+      'confidence': 99.6,
+      'trust': 94.0,
+      'summary':
+          'Reported speed (19.9 m/s) matches actual displacement (19.9m/s) with near-zero physics residual (0.09).',
+      'advice': 'Safe cooperative V2V neighbor — standard cruise headway.',
+      'bars': [
+        {'name': 'delta_pos_magnitude', 'val': -3.20, 'max': 3.5},
+        {'name': 'pos_residual', 'val': -0.75, 'max': 3.5},
+        {'name': 'speed_mag2', 'val': -0.45, 'max': 3.5},
+        {'name': 'delta_spd_magnitude', 'val': -0.12, 'max': 3.5},
+        {'name': 'acceleration_magnitude', 'val': -0.05, 'max': 3.5},
+      ],
+    },
+  ];
+
+  @override
   Widget build(BuildContext context) {
+    final data = _scenarios[_selectedScenario];
+    final bool isMal = data['isMalicious'] as bool;
+    final double conf = data['confidence'] as double;
+    final double trust = data['trust'] as double;
+    final Color accent = isMal ? AppTheme.error : AppTheme.safe;
+    final List<Map<String, dynamic>> bars =
+        (data['bars'] as List).cast<Map<String, dynamic>>();
+
     return Scaffold(
+      backgroundColor: AppTheme.background,
       appBar: AppBar(
-        title: Text('AI Safety Explanation', style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
+        backgroundColor: AppTheme.background,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: true,
+        title: Text(
+          'AI Explanation (SHAP)',
+          style: GoogleFonts.outfit(
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+            color: AppTheme.primary,
+          ),
+        ),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Target Vehicle Summary
+            // 🔹 Interactive Scenario Switcher
+            Row(
+              children: List.generate(_scenarios.length, (i) {
+                final selected = i == _selectedScenario;
+                final isRed = _scenarios[i]['isMalicious'] as bool;
+                final c = isRed ? AppTheme.error : AppTheme.safe;
+                return Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(right: i < 2 ? 8 : 0),
+                    child: InkWell(
+                      onTap: () => setState(() => _selectedScenario = i),
+                      borderRadius: BorderRadius.circular(12),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        decoration: BoxDecoration(
+                          color: selected ? c : AppTheme.surface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                              color: selected ? c : AppTheme.border),
+                        ),
+                        child: Text(
+                          _scenarios[i]['chip'] as String,
+                          textAlign: TextAlign.center,
+                          style: GoogleFonts.outfit(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: selected ? Colors.white : AppTheme.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }),
+            ),
+
+            const SizedBox(height: 16),
+
+            // 🔹 Confidence Ring & Decision Hero Card
             Container(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
                 color: AppTheme.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppTheme.error.withOpacity(0.4), width: 1.5),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: accent.withOpacity(0.45), width: 1.5),
               ),
               child: Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: AppTheme.error.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(10),
+                  SizedBox(
+                    width: 72,
+                    height: 72,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        CircularProgressIndicator(
+                          value: conf / 100.0,
+                          strokeWidth: 7,
+                          backgroundColor: accent.withOpacity(0.15),
+                          valueColor: AlwaysStoppedAnimation<Color>(accent),
+                        ),
+                        Center(
+                          child: Text(
+                            '${conf.toStringAsFixed(1)}%',
+                            style: GoogleFonts.outfit(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13.5,
+                              color: accent,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    child: const Icon(Icons.warning_amber_rounded, color: AppTheme.error, size: 28),
                   ),
-                  const SizedBox(width: 14),
+                  const SizedBox(width: 16),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Untrusted Vehicle #$vehicleId',
-                          style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 16),
+                          data['title'] as String,
+                          style: GoogleFonts.outfit(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14.5,
+                            color: accent,
+                          ),
                         ),
+                        const SizedBox(height: 4),
                         Text(
-                          'Flagged by XGBoost Anomaly Classifier + SHAP Explainability',
-                          style: GoogleFonts.outfit(color: AppTheme.textSecondary, fontSize: 11.5),
+                          data['summary'] as String,
+                          style: GoogleFonts.outfit(
+                            fontSize: 12,
+                            color: AppTheme.textSecondary,
+                            height: 1.35,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: accent.withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            'Trust Score: ${trust.toStringAsFixed(0)} / 100',
+                            style: GoogleFonts.outfit(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: accent,
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -61,102 +224,105 @@ class DriverXAIScreen extends StatelessWidget {
 
             const SizedBox(height: 16),
 
-            // Plain Language Explanation
+            // 🔹 Visual TreeSHAP Feature Attribution Bars
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: AppTheme.surface,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: AppTheme.border),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.lightbulb_outline_rounded, color: AppTheme.primary, size: 20),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Why did AI flag this vehicle?',
-                        style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 14),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
                   Text(
-                    'The OBU machine learning model detected inconsistent kinematic messages transmitted by vehicle $vehicleId. The broadcasted speed violates basic laws of physics relative to physical radar tracking.',
-                    style: GoogleFonts.outfit(fontSize: 13, height: 1.4, color: AppTheme.textPrimary),
+                    'TreeSHAP Feature Contributions (XGBoost)',
+                    style: GoogleFonts.outfit(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14.5,
+                      color: AppTheme.primary,
+                    ),
                   ),
+                  const SizedBox(height: 14),
+                  ...bars.map((b) {
+                    final double v = (b['val'] as num).toDouble();
+                    final double maxV = (b['max'] as num).toDouble();
+                    final double ratio = (v.abs() / maxV).clamp(0.05, 1.0);
+                    final Color barColor =
+                        v >= 0 ? AppTheme.error : AppTheme.safe;
+                    final String sign = v >= 0 ? '+' : '';
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                b['name'] as String,
+                                style: GoogleFonts.outfit(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.textPrimary,
+                                ),
+                              ),
+                              Text(
+                                '$sign${v.toStringAsFixed(2)}',
+                                style: GoogleFonts.outfit(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: barColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 5),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: LinearProgressIndicator(
+                              value: ratio,
+                              minHeight: 8,
+                              backgroundColor: AppTheme.border.withOpacity(0.5),
+                              valueColor:
+                                  AlwaysStoppedAnimation<Color>(barColor),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
                 ],
               ),
             ),
 
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
 
-            // Top Contributing Factors (SHAP simplified)
+            // 🔹 Crisp 1-Line Driver Action Pill
             Container(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
-                color: AppTheme.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppTheme.border),
+                color: accent.withOpacity(0.08),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: accent.withOpacity(0.3)),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              child: Row(
                 children: [
-                  Text('Key AI Anomaly Factors', style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 14)),
-                  const SizedBox(height: 12),
-                  _factorRow(
-                    factor: 'Speed Discrepancy (Δv)',
-                    value: '+66.4 km/h jump in 0.1s',
-                    impact: '+42% Malicious Weight',
-                    color: AppTheme.error,
+                  Icon(
+                    isMal ? Icons.shield_outlined : Icons.verified_rounded,
+                    color: accent,
+                    size: 20,
                   ),
-                  const Divider(height: 16),
-                  _factorRow(
-                    factor: 'GPS Kalman Drift',
-                    value: 'Location jumped 140m across building',
-                    impact: '+31% Malicious Weight',
-                    color: AppTheme.error,
-                  ),
-                  const Divider(height: 16),
-                  _factorRow(
-                    factor: 'Acceleration Impossibility',
-                    value: '18.4 m/s² (Exceeds sedan physical limits)',
-                    impact: '+19% Malicious Weight',
-                    color: AppTheme.warning,
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // Recommended Action for Driver
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppTheme.safe.withOpacity(0.08),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppTheme.safe.withOpacity(0.3)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.shield_rounded, color: AppTheme.safe, size: 20),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Driver Safety Advisory',
-                        style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.safe),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      data['advice'] as String,
+                      style: GoogleFonts.outfit(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.textPrimary,
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '1. Maintain at least 25 meters following distance.\n2. Do not rely on forward collision alerts broadcasted by this node.\n3. Safe detour recommended to avoid potential collision spoofing.',
-                    style: GoogleFonts.outfit(fontSize: 12.5, height: 1.4, color: AppTheme.textPrimary),
+                    ),
                   ),
                 ],
               ),
@@ -164,38 +330,6 @@ class DriverXAIScreen extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-
-  Widget _factorRow({
-    required String factor,
-    required String value,
-    required String impact,
-    required Color color,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Text(
-                factor,
-                style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              impact,
-              style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 11.5, color: color),
-            ),
-          ],
-        ),
-        const SizedBox(height: 2),
-        Text(value, style: GoogleFonts.outfit(fontSize: 12, color: AppTheme.textSecondary)),
-      ],
     );
   }
 }

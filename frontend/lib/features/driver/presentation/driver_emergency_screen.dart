@@ -2,15 +2,104 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:vanet_mobile/core/theme/theme.dart';
-import 'package:vanet_mobile/features/driver/presentation/driver_provider.dart';
+import 'package:vanet_mobile/core/utils/siren_audio.dart';
 
-class DriverEmergencyScreen extends ConsumerWidget {
+class DriverEmergencyScreen extends ConsumerStatefulWidget {
   const DriverEmergencyScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(driverProvider);
-    final notifier = ref.read(driverProvider.notifier);
+  ConsumerState<DriverEmergencyScreen> createState() =>
+      _DriverEmergencyScreenState();
+}
+
+class _DriverEmergencyScreenState extends ConsumerState<DriverEmergencyScreen> {
+  EmergencySirenAudio? _sirenAudio;
+  EmergencySirenAudio get _siren => _sirenAudio ??= EmergencySirenAudio();
+
+  String _selectedUnit = 'ambulance'; // ambulance, police, fire, fake
+  bool _sirenActive = false;
+
+  @override
+  void dispose() {
+    _sirenAudio?.dispose();
+    super.dispose();
+  }
+
+  bool get _isFake => _selectedUnit == 'fake';
+
+  double get _typeWeight {
+    switch (_selectedUnit) {
+      case 'ambulance':
+        return 100.0;
+      case 'fire':
+        return 90.0;
+      case 'police':
+        return 80.0;
+      default:
+        return 50.0;
+    }
+  }
+
+  double get _trustScore => _isFake ? 35.0 : 98.0;
+
+  double get _priorityScore {
+    // Exact backend formula: 0.40*Type + 0.30*Trust + 0.20*Severity(80) + 0.10*Traffic(70)
+    double raw = (0.40 * _typeWeight) +
+        (0.30 * _trustScore) +
+        (0.20 * 80.0) +
+        (0.10 * 70.0);
+    if (_trustScore < 40.0) raw *= 0.5; // Untrusted penalty multiplier
+    return raw.clamp(0.0, 100.0);
+  }
+
+  String get _priorityLevel {
+    if (_isFake) return 'REJECTED';
+    if (_priorityScore >= 85) return 'CRITICAL';
+    if (_priorityScore >= 60) return 'HIGH';
+    return 'MEDIUM';
+  }
+
+  void _selectUnit(String unit) {
+    setState(() {
+      _selectedUnit = unit;
+      if (_isFake) {
+        _sirenActive = false;
+        _siren.stop();
+      } else if (_sirenActive) {
+        _siren.start(emergencyType: unit);
+      }
+    });
+  }
+
+  void _toggleSiren() {
+    if (_isFake) {
+      _siren.stop();
+      setState(() => _sirenActive = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppTheme.error,
+          content: Text(
+            'Fake Emergency Token REJECTED! Siren preemption blocked.',
+            style: GoogleFonts.outfit(fontWeight: FontWeight.bold),
+          ),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _sirenActive = !_sirenActive);
+    if (_sirenActive) {
+      _siren.start(emergencyType: _selectedUnit);
+    } else {
+      _siren.stop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = _isFake
+        ? AppTheme.error
+        : (_sirenActive ? const Color(0xFF0284C7) : AppTheme.primary);
 
     return Scaffold(
       backgroundColor: AppTheme.background,
@@ -20,7 +109,7 @@ class DriverEmergencyScreen extends ConsumerWidget {
         scrolledUnderElevation: 0,
         centerTitle: true,
         title: Text(
-          'Emergency Vehicle Priority',
+          'Emergency Siren & Priority',
           style: GoogleFonts.outfit(
             fontSize: 18,
             fontWeight: FontWeight.bold,
@@ -33,132 +122,130 @@ class DriverEmergencyScreen extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // 🔹 1. Emergency Priority Beacon Broadcast Card
+            // 🔹 Unit Type Selector Row
+            Row(
+              children: [
+                _unitTile('ambulance', 'Ambulance',
+                    Icons.local_hospital_rounded, const Color(0xFF0284C7)),
+                const SizedBox(width: 8),
+                _unitTile('police', 'Police', Icons.local_police_rounded,
+                    const Color(0xFF1D4ED8)),
+                const SizedBox(width: 8),
+                _unitTile('fire', 'Fire', Icons.local_fire_department_rounded,
+                    const Color(0xFFB91C1C)),
+                const SizedBox(width: 8),
+                _unitTile('fake', 'Fake', Icons.gpp_bad_rounded,
+                    const Color(0xFF7F1D1D)),
+              ],
+            ),
+
+            const SizedBox(height: 18),
+
+            // 🔹 Interactive Siren & Priority Score Gauge Card
             Container(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.all(22),
               decoration: BoxDecoration(
-                color: state.isEmergencyModeActive
-                    ? AppTheme.error
-                    : Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: state.isEmergencyModeActive ? AppTheme.error : AppTheme.border,
-                  width: 1.5,
-                ),
+                color: AppTheme.surface,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: accent.withOpacity(0.45), width: 1.6),
                 boxShadow: [
                   BoxShadow(
-                    color: (state.isEmergencyModeActive ? AppTheme.error : Colors.black).withOpacity(0.1),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
+                    color: accent.withOpacity(0.08),
+                    blurRadius: 14,
+                    offset: const Offset(0, 5),
                   ),
                 ],
               ),
               child: Column(
                 children: [
-                  Icon(
-                    Icons.emergency_rounded,
-                    size: 48,
-                    color: state.isEmergencyModeActive ? Colors.white : AppTheme.error,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    state.isEmergencyModeActive
-                        ? 'EMERGENCY BEACON ACTIVE'
-                        : 'Emergency Vehicle Priority Mode',
-                    style: GoogleFonts.outfit(
-                      fontSize: 17,
-                      fontWeight: FontWeight.bold,
-                      color: state.isEmergencyModeActive ? Colors.white : AppTheme.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    state.isEmergencyModeActive
-                        ? 'Broadcasting preemption beacon to all RSUs and nearby vehicles. Traffic signals yielding green corridor.'
-                        : 'For authorized ambulances, fire trucks, and police units only. Triggers V2I traffic light preemption.',
-                    textAlign: TextAlign.center,
-                    style: GoogleFonts.outfit(
-                      fontSize: 12,
-                      color: state.isEmergencyModeActive ? Colors.white.withOpacity(0.9) : AppTheme.textSecondary,
+                  SizedBox(
+                    width: 118,
+                    height: 118,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        CircularProgressIndicator(
+                          value: _priorityScore / 100.0,
+                          strokeWidth: 10,
+                          backgroundColor: accent.withOpacity(0.14),
+                          valueColor: AlwaysStoppedAnimation<Color>(accent),
+                        ),
+                        Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                _priorityScore.toStringAsFixed(1),
+                                style: GoogleFonts.outfit(
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w900,
+                                  color: accent,
+                                  height: 1.0,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                _priorityLevel,
+                                style: GoogleFonts.outfit(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.bold,
+                                  color: accent,
+                                  letterSpacing: 0.6,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 16),
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: state.isEmergencyModeActive ? Colors.white : AppTheme.error,
-                      foregroundColor: state.isEmergencyModeActive ? AppTheme.error : Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                    onPressed: () => notifier.toggleEmergencyMode(),
-                    child: Text(
-                      state.isEmergencyModeActive ? 'DEACTIVATE PRIORITY' : 'REQUEST CORRIDOR PRIORITY',
-                      style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 13),
+                  Text(
+                    _isFake
+                        ? 'Unverified Token — Preemption Blocked'
+                        : (_sirenActive
+                            ? 'LIVE SIREN ACTIVE — CORRIDOR CLEARED'
+                            : 'PKI Token Verified — Ready for Preemption'),
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.outfit(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14.5,
+                      color: accent,
                     ),
                   ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 20),
-
-            // 🔹 2. Nearby Approaching Emergency Vehicles Feed
-            Text(
-              'Approaching Emergency Vehicles',
-              style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 15),
-            ),
-            const SizedBox(height: 10),
-
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppTheme.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppTheme.border),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: AppTheme.error.withOpacity(0.12),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Icon(Icons.local_hospital_rounded, color: AppTheme.error, size: 24),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _isFake
+                            ? AppTheme.error
+                            : (_sirenActive ? AppTheme.error : AppTheme.primary),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12)),
+                        elevation: 0,
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Rescue 1122 Ambulance (#AMB-1122)',
-                              style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 14),
-                            ),
-                            Text(
-                              'Approaching 350m behind • Speed: 84 km/h',
-                              style: GoogleFonts.outfit(color: AppTheme.textSecondary, fontSize: 12),
-                            ),
-                          ],
+                      onPressed: _toggleSiren,
+                      icon: Icon(_isFake
+                          ? Icons.block_rounded
+                          : (_sirenActive
+                              ? Icons.volume_off_rounded
+                              : Icons.campaign_rounded)),
+                      label: Text(
+                        _isFake
+                            ? 'TEST FAKE CLAIM (REJECTED)'
+                            : (_sirenActive
+                                ? 'STOP EMERGENCY SIREN'
+                                : 'ACTIVATE LIVE SIREN & PRIORITY'),
+                        style: GoogleFonts.outfit(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          letterSpacing: 0.5,
                         ),
                       ),
-                    ],
-                  ),
-                  const Divider(height: 20),
-                  Row(
-                    children: [
-                      const Icon(Icons.turn_right_rounded, color: AppTheme.primary, size: 20),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Driver Instruction: Please yield lane and merge safely to the right shoulder within 100 meters.',
-                          style: GoogleFonts.outfit(fontWeight: FontWeight.w600, fontSize: 12, color: AppTheme.textPrimary),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ],
               ),
@@ -166,7 +253,7 @@ class DriverEmergencyScreen extends ConsumerWidget {
 
             const SizedBox(height: 16),
 
-            // 🔹 3. Preemption Corridor Status
+            // 🔹 Compact Formula Breakdown Card
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -174,14 +261,14 @@ class DriverEmergencyScreen extends ConsumerWidget {
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: AppTheme.border),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
-                  Text('V2I Green-Wave Preemption Status', style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 14)),
-                  const SizedBox(height: 12),
-                  _stepRow(1, 'Intersection J-01 (Kashmir Highway)', 'Preempted (Green Light Held)', AppTheme.safe),
-                  _stepRow(2, 'Intersection J-02 (7th Avenue)', 'Preempted (Green Light Held)', AppTheme.safe),
-                  _stepRow(3, 'Intersection J-03 (Hospital Turn)', 'Syncing (Estimated 45s)', AppTheme.primary),
+                  _metricCol('Type (40%)', '${_typeWeight.toInt()}', AppTheme.primary),
+                  _metricCol('Trust (30%)', '${_trustScore.toInt()}%',
+                      _isFake ? AppTheme.error : AppTheme.safe),
+                  _metricCol('Severity (20%)', '80', const Color(0xFFD97706)),
+                  _metricCol('Traffic (10%)', '70', const Color(0xFF2563EB)),
                 ],
               ),
             ),
@@ -191,24 +278,53 @@ class DriverEmergencyScreen extends ConsumerWidget {
     );
   }
 
-  Widget _stepRow(int step, String location, String status, Color color) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6.0),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 12,
-            backgroundColor: color.withOpacity(0.15),
-            child: Text('$step', style: GoogleFonts.outfit(fontSize: 11, fontWeight: FontWeight.bold, color: color)),
+  Widget _unitTile(String key, String label, IconData icon, Color color) {
+    final selected = _selectedUnit == key;
+    return Expanded(
+      child: InkWell(
+        onTap: () => _selectUnit(key),
+        borderRadius: BorderRadius.circular(12),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(vertical: 11),
+          decoration: BoxDecoration(
+            color: selected ? color : AppTheme.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: selected ? color : AppTheme.border),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(location, style: GoogleFonts.outfit(fontSize: 12, fontWeight: FontWeight.w500)),
+          child: Column(
+            children: [
+              Icon(icon, size: 22, color: selected ? Colors.white : color),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                style: GoogleFonts.outfit(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: selected ? Colors.white : AppTheme.textPrimary,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          Text(status, style: GoogleFonts.outfit(fontSize: 11.5, fontWeight: FontWeight.bold, color: color)),
-        ],
+        ),
       ),
+    );
+  }
+
+  Widget _metricCol(String label, String val, Color color) {
+    return Column(
+      children: [
+        Text(
+          val,
+          style: GoogleFonts.outfit(
+              fontSize: 16, fontWeight: FontWeight.bold, color: color),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          style: GoogleFonts.outfit(fontSize: 10.5, color: AppTheme.textSecondary),
+        ),
+      ],
     );
   }
 }

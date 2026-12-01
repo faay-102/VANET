@@ -42,217 +42,24 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     super.dispose();
   }
 
-  void _showAvatarPicker(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: AppTheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        final currentIdx = ref.watch(profileAvatarProvider);
-        final customImage = ref.watch(profileCustomImageProvider);
-        final screenHeight = MediaQuery.of(context).size.height;
-
-        return ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: screenHeight * 0.82),
-          child: SingleChildScrollView(
-            physics: const BouncingScrollPhysics(),
-            padding: EdgeInsets.only(
-              left: 20,
-              right: 20,
-              top: 18,
-              bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+  Future<void> _pickPhoto(BuildContext context) async {
+    final bytes = await pickImageFromGallery();
+    if (bytes != null) {
+      ref.read(profileCustomImageProvider.notifier).state = bytes;
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Profile picture updated from gallery!',
+              style: GoogleFonts.outfit(
+                  fontSize: 12.5, fontWeight: FontWeight.w600),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: AppTheme.border,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'Change Profile Picture',
-                  style: GoogleFonts.outfit(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Upload your custom photo from gallery or pick a role avatar',
-                  style: GoogleFonts.outfit(
-                    fontSize: 12.5,
-                    color: AppTheme.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 16),
-
-                // 🔹 1. Button to Pick Photo from Gallery / Files
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.primary,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 13),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10)),
-                      elevation: 0,
-                    ),
-                    icon: const Icon(Icons.photo_library_rounded, size: 20),
-                    label: Text(
-                      'Choose Photo from Gallery',
-                      style: GoogleFonts.outfit(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                      ),
-                    ),
-                    onPressed: () async {
-                      Navigator.pop(ctx);
-                      final bytes = await pickImageFromGallery();
-                      if (bytes != null) {
-                        ref.read(profileCustomImageProvider.notifier).state =
-                            bytes;
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                'Profile picture successfully loaded from gallery!',
-                                style: GoogleFonts.outfit(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w600),
-                              ),
-                              backgroundColor: AppTheme.safe,
-                              duration: const Duration(seconds: 2),
-                            ),
-                          );
-                        }
-                      }
-                    },
-                  ),
-                ),
-
-                if (customImage != null) ...[
-                  const SizedBox(height: 10),
-                  Align(
-                    alignment: Alignment.center,
-                    child: TextButton.icon(
-                      style:
-                          TextButton.styleFrom(foregroundColor: AppTheme.error),
-                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                      label: Text(
-                        'Remove Custom Photo & Use Role Icon',
-                        style: GoogleFonts.outfit(
-                            fontSize: 12.5, fontWeight: FontWeight.w600),
-                      ),
-                      onPressed: () {
-                        ref.read(profileCustomImageProvider.notifier).state =
-                            null;
-                        Navigator.pop(ctx);
-                      },
-                    ),
-                  ),
-                ],
-
-                const SizedBox(height: 14),
-                const Divider(color: AppTheme.border, height: 1),
-                const SizedBox(height: 14),
-
-                Text(
-                  'Or Choose Predefined Role Avatar',
-                  style: GoogleFonts.outfit(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 12),
-
-                // 🔹 2. Preset Avatars Grid
-                GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                    childAspectRatio: 0.95,
-                  ),
-                  itemCount: kAvatarOptions.length,
-                  itemBuilder: (context, idx) {
-                    final opt = kAvatarOptions[idx];
-                    final isSelected = currentIdx == idx && customImage == null;
-                    return InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () {
-                        ref.read(profileCustomImageProvider.notifier).state =
-                            null;
-                        ref.read(profileAvatarProvider.notifier).state = idx;
-                        Navigator.pop(ctx);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              'Profile picture set to "${opt.label}"!',
-                              style: GoogleFonts.outfit(fontSize: 12.5),
-                            ),
-                            backgroundColor: AppTheme.safe,
-                            duration: const Duration(seconds: 2),
-                          ),
-                        );
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: opt.bgColor,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: isSelected ? opt.iconColor : AppTheme.border,
-                            width: isSelected ? 2.5 : 1.0,
-                          ),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(opt.icon, size: 34, color: opt.iconColor),
-                            const SizedBox(height: 6),
-                            Text(
-                              opt.label,
-                              textAlign: TextAlign.center,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.outfit(
-                                fontSize: 11,
-                                fontWeight: isSelected
-                                    ? FontWeight.bold
-                                    : FontWeight.w500,
-                                color: AppTheme.textPrimary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-                const SizedBox(height: 10),
-              ],
-            ),
+            backgroundColor: AppTheme.safe,
+            duration: const Duration(seconds: 2),
           ),
         );
-      },
-    );
+      }
+    }
   }
 
   void _save() {
@@ -316,10 +123,10 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
             children: [
               const SizedBox(height: 16),
 
-              // 🔹 Avatar with interactive DP selector
+              // 🔹 Profile Picture (Tap to pick directly from gallery)
               Center(
                 child: GestureDetector(
-                  onTap: () => _showAvatarPicker(context),
+                  onTap: () => _pickPhoto(context),
                   child: Stack(
                     children: [
                       Container(
@@ -379,20 +186,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 8),
-              Center(
-                child: Text(
-                  customImage != null
-                      ? 'Custom Photo from Gallery Set (Tap to change)'
-                      : 'Tap to choose from Gallery or Role DP (${avatar.label})',
-                  style: GoogleFonts.outfit(
-                    fontSize: 12,
-                    color: AppTheme.textSecondary,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 36),
+              const SizedBox(height: 28),
 
               // 🔹 Form Card Container
               Container(

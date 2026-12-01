@@ -12,8 +12,20 @@ class DriverHistoryScreen extends ConsumerWidget {
     final state = ref.watch(driverProvider);
 
     return Scaffold(
+      backgroundColor: AppTheme.background,
       appBar: AppBar(
-        title: Text('Safety & Alert History', style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
+        backgroundColor: AppTheme.background,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: true,
+        title: Text(
+          'Trip & Safety History',
+          style: GoogleFonts.outfit(
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+            color: AppTheme.primary,
+          ),
+        ),
       ),
       body: ListView.builder(
         padding: const EdgeInsets.all(16.0),

@@ -52,87 +52,36 @@ class DashboardScreen extends ConsumerWidget {
         backgroundColor: Colors.white,
         elevation: 0,
         scrolledUnderElevation: 0,
+        centerTitle: true,
+        automaticallyImplyLeading: false,
         bottom: const PreferredSize(
           preferredSize: Size.fromHeight(1),
           child: Divider(height: 1, color: Color(0xFFE2E8F0)),
         ),
-        leading: Padding(
-          padding: const EdgeInsets.only(left: 16.0),
-          child: Center(
-            child: Container(
-              width: 32,
-              height: 32,
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 28,
+              height: 28,
               decoration: BoxDecoration(
                 color: AppColors.primary.withOpacity(0.12),
                 shape: BoxShape.circle,
               ),
               child: const Icon(Icons.shield_rounded,
-                  color: AppColors.primary, size: 18),
+                  color: AppColors.primary, size: 16),
             ),
-          ),
-        ),
-        titleSpacing: 12,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'Good Morning',
-              style: GoogleFonts.outfit(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: AppColors.textSecondary,
-              ),
-            ),
+            const SizedBox(width: 8),
             Text(
               'VANET Security Monitor',
               style: GoogleFonts.outfit(
-                fontSize: 17,
+                fontSize: 18,
                 fontWeight: FontWeight.bold,
-                color: const Color(0xFF0F172A),
+                color: AppColors.primary,
               ),
             ),
           ],
         ),
-        actions: [
-          IconButton(
-            tooltip: 'Security Reports & Audits',
-            icon: const Icon(Icons.analytics_outlined,
-                color: AppColors.textPrimary, size: 22),
-            onPressed: () => context.push('/reports'),
-          ),
-          IconButton(
-            tooltip: 'Live Highway Simulator',
-            icon: const Icon(Icons.directions_car_outlined,
-                color: AppColors.textPrimary, size: 22),
-            onPressed: () => context.push('/simulation'),
-          ),
-          IconButton(
-            tooltip: 'Live Alerts',
-            icon: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                const Icon(Icons.notifications_none_rounded,
-                    color: AppColors.textPrimary, size: 22),
-                if (activeThreatsCount > 0)
-                  Positioned(
-                    top: -1,
-                    right: -1,
-                    child: Container(
-                      width: 8,
-                      height: 8,
-                      decoration: const BoxDecoration(
-                        color: AppColors.error,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            onPressed: () => context.go('/alerts'),
-          ),
-          const SizedBox(width: 8),
-        ],
       ),
       body: RefreshIndicator(
         color: AppColors.primary,

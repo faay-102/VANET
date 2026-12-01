@@ -302,19 +302,21 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
     return Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(
-        backgroundColor: AppTheme.surface,
+        backgroundColor: AppTheme.background,
         elevation: 0,
         scrolledUnderElevation: 0,
+        centerTitle: true,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: AppTheme.textPrimary),
+          icon: const Icon(Icons.arrow_back_ios_new_rounded,
+              size: 18, color: AppTheme.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
-          'AI Model Lab (21 Kinematic Features)',
+          'AI Model Lab',
           style: GoogleFonts.outfit(
-            fontSize: 17,
+            fontSize: 18,
             fontWeight: FontWeight.bold,
-            color: AppTheme.textPrimary,
+            color: AppTheme.primary,
           ),
         ),
       ),
@@ -372,90 +374,88 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
 
   Widget _buildModelMetricsCard() {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.border),
-        boxShadow: const [
-          BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.03), blurRadius: 8, offset: Offset(0, 2)),
+        gradient: const LinearGradient(
+          colors: [Color(0xFF0F172A), Color(0xFF1E293B)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.12),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
         ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            alignment: WrapAlignment.spaceBetween,
+          Row(
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Deployed Classifier: XGBoost (21 Kinematic Features)',
-                    style: GoogleFonts.outfit(fontSize: 14.0, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
-                  ),
-                  Text(
-                    'Benchmark: VeReMi Attack 16 (EventualStop) - 4,000 Sampled Message Pairs',
-                    style: GoogleFonts.outfit(fontSize: 11.5, color: AppTheme.textSecondary),
-                  ),
-                ],
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: AppTheme.primary.withOpacity(0.20),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.psychology_rounded,
+                    color: AppTheme.primary, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'XGBoost + TreeSHAP Engine',
+                      style: GoogleFonts.outfit(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                    Text(
+                      'VeReMi Attack 16 (EventualStop) · 21 Kinematic Features',
+                      style: GoogleFonts.outfit(
+                        fontSize: 11.5,
+                        color: Colors.white70,
+                      ),
+                    ),
+                  ],
+                ),
               ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: AppTheme.safeLight,
-                  borderRadius: BorderRadius.circular(6),
+                  color: const Color(0xFF10B981).withOpacity(0.2),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                      color: const Color(0xFF10B981).withOpacity(0.5)),
                 ),
                 child: Text(
-                  'CONFUSION: [[578, 5], [17, 200]]',
-                  style: GoogleFonts.outfit(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.safe),
+                  'LIVE MODEL',
+                  style: GoogleFonts.outfit(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.bold,
+                    color: const Color(0xFF34D399),
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          const Divider(height: 1),
-          const SizedBox(height: 12),
-          // Verified Metrics Grid matching Colab and Viva Guide
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            child: Row(
-              children: [
-                _metricPill('Accuracy', '97.2%', AppTheme.safe),
-                const SizedBox(width: 24),
-                _metricPill('Precision', '97.6%', const Color(0xFF0284C7)),
-                const SizedBox(width: 24),
-                _metricPill('Recall', '92.2%', AppTheme.primary),
-                const SizedBox(width: 24),
-                _metricPill('F1-Score', '94.8%', const Color(0xFF6366F1)),
-                const SizedBox(width: 24),
-                _metricPill('AUC-ROC', '0.997', AppTheme.safe),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: AppTheme.secondarySurface,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.verified_outlined, size: 16, color: AppTheme.primary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Evaluated on 800 test records. 0 errors on moving fleet (650/650). All 22 errors clustered on stationary vehicles reporting zero speed.',
-                    style: GoogleFonts.outfit(fontSize: 11, color: AppTheme.textSecondary),
-                  ),
-                ),
-              ],
-            ),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              _metricPill('Accuracy', '97.2%', const Color(0xFF34D399)),
+              _metricPill('Precision', '97.6%', const Color(0xFF38BDF8)),
+              _metricPill('Recall', '92.2%', AppTheme.primary),
+              _metricPill('F1-Score', '94.8%', const Color(0xFFA78BFA)),
+              _metricPill('ROC-AUC', '0.997', const Color(0xFF34D399)),
+            ],
           ),
         ],
       ),
@@ -465,9 +465,15 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
   Widget _metricPill(String label, String value, Color color) {
     return Column(
       children: [
-        Text(value, style: GoogleFonts.outfit(fontSize: 15, fontWeight: FontWeight.bold, color: color)),
+        Text(value,
+            style: GoogleFonts.outfit(
+                fontSize: 15, fontWeight: FontWeight.bold, color: color)),
         const SizedBox(height: 2),
-        Text(label, style: GoogleFonts.outfit(fontSize: 10, color: AppTheme.textSecondary, fontWeight: FontWeight.w600)),
+        Text(label,
+            style: GoogleFonts.outfit(
+                fontSize: 10,
+                color: Colors.white70,
+                fontWeight: FontWeight.w500)),
       ],
     );
   }
@@ -491,8 +497,8 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Load Ground-Truth Instance from VeReMi Dataset',
-            style: GoogleFonts.outfit(fontSize: 13.5, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+            'Load VeReMi Dataset Sample',
+            style: GoogleFonts.outfit(fontSize: 14, fontWeight: FontWeight.bold, color: AppTheme.primary),
           ),
           const SizedBox(height: 4),
           Text(
@@ -536,8 +542,8 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Top Kinematic Features (consecutive BSMs)',
-                style: GoogleFonts.outfit(fontSize: 13.5, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                'Adjust Telemetry Features',
+                style: GoogleFonts.outfit(fontSize: 14, fontWeight: FontWeight.bold, color: AppTheme.primary),
               ),
               Text(
                 'VeReMi 21 Features',
