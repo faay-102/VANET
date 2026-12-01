@@ -41,6 +41,39 @@ class VanetApiService {
     }
   }
 
+  /// 1b. Register / Deploy a New Vehicle Node Live on FastAPI Backend
+  Future<bool> registerVehicle({
+    required String vehicleId,
+    required String vehicleType,
+    required double speed,
+    required double latitude,
+    required double longitude,
+  }) async {
+    try {
+      final payload = jsonEncode({
+        "vehicle_id": vehicleId,
+        "vehicle_type": vehicleType,
+        "location": {"x": longitude, "y": latitude},
+        "speed": speed,
+        "direction": 0.0,
+        "status": "ACTIVE",
+      });
+
+      final response = await client
+          .post(
+            Uri.parse('$baseUrl${ApiEndpoints.vehicles}/'),
+            headers: {'Content-Type': 'application/json'},
+            body: payload,
+          )
+          .timeout(const Duration(seconds: 5));
+
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (e) {
+      debugPrint('VanetApiService.registerVehicle error: $e');
+      return false;
+    }
+  }
+
   /// 2. Fetch Live Dashboard Metrics and Threat Counters
   Future<Map<String, dynamic>> getAnalytics() async {
     try {

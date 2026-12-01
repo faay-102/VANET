@@ -139,7 +139,7 @@ class DriverNotifier extends StateNotifier<DriverState> {
                 id: 'ALT-903',
                 category: 'Traffic',
                 title: 'Sudden Road Hazard',
-                description: 'Roadside Unit #4 reports slippery road surface & lane narrowing at Sector F-8 junction.',
+                description: 'Roadside Unit #4 reports slippery road surface & lane narrowing at Junction Node C.',
                 severity: 'Medium',
                 timestamp: DateTime.now().subtract(const Duration(minutes: 12)),
                 vehicleId: 'RSU-04',
@@ -160,7 +160,7 @@ class DriverNotifier extends StateNotifier<DriverState> {
               },
               {
                 'title': 'AI Detour Taken',
-                'detail': 'Rerouted via 7th Avenue to avoid congested Sybil attack cluster.',
+                'detail': 'Rerouted via Road A → B → C → F to avoid blocked Road Segment D-C.',
                 'time': '2 hours ago',
                 'type': 'info',
               },
@@ -185,6 +185,14 @@ class DriverNotifier extends StateNotifier<DriverState> {
   void dismissAlert(String alertId) {
     state = state.copyWith(
       activeAlerts: state.activeAlerts.where((a) => a.id != alertId).toList(),
+    );
+  }
+
+  void addLiveAlert(AlertModel alert) {
+    final updated = [alert, ...state.activeAlerts];
+    // Keep most recent 25 alerts
+    state = state.copyWith(
+      activeAlerts: updated.length > 25 ? updated.sublist(0, 25) : updated,
     );
   }
 }

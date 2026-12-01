@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:vanet_mobile/core/theme/theme.dart';
 import 'package:vanet_mobile/core/utils/image_picker_helper.dart';
+import 'package:vanet_mobile/features/shared/authentication/presentation/auth_provider.dart';
 import 'package:vanet_mobile/features/shared/profile/presentation/profile_screen.dart';
 
 class EditProfileScreen extends ConsumerStatefulWidget {
@@ -20,10 +21,18 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   @override
   void initState() {
     super.initState();
-    _nameController =
-        TextEditingController(text: ref.read(profileNameProvider));
-    _emailController =
-        TextEditingController(text: ref.read(profileEmailProvider));
+    final authState = ref.read(authProvider);
+    final bool isAdmin = (authState.role?.toLowerCase() == 'admin') ||
+        (authState.email?.startsWith('admin') ?? false);
+    final storedName = ref.read(profileNameProvider);
+    final initialName = isAdmin
+        ? storedName
+        : (storedName == 'Admin Operator' ? 'Vehicle Driver' : storedName);
+    final initialEmail = authState.email ??
+        (isAdmin ? ref.read(profileEmailProvider) : 'driver@vanet.com');
+
+    _nameController = TextEditingController(text: initialName);
+    _emailController = TextEditingController(text: initialEmail);
   }
 
   @override

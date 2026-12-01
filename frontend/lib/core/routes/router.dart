@@ -57,6 +57,7 @@ final _driverDashboardKey = GlobalKey<NavigatorState>();
 final _driverRadarKey = GlobalKey<NavigatorState>();
 final _driverAlertsKey = GlobalKey<NavigatorState>();
 final _driverMapKey = GlobalKey<NavigatorState>();
+final _driverProfileKey = GlobalKey<NavigatorState>();
 
 class RouterNotifier extends ChangeNotifier {
   final Ref _ref;
@@ -236,6 +237,15 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: '/driver/map',
                 builder: (context, state) => const DriverMapScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            navigatorKey: _driverProfileKey,
+            routes: [
+              GoRoute(
+                path: '/driver/profile',
+                builder: (context, state) => const ProfileScreen(),
               ),
             ],
           ),

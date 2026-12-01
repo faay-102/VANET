@@ -14,8 +14,21 @@ class DriverAlertsScreen extends ConsumerWidget {
     final notifier = ref.read(driverProvider.notifier);
 
     return Scaffold(
+      backgroundColor: AppTheme.background,
       appBar: AppBar(
-        title: Text('Suspicious Vehicle & Safety Alerts', style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
+        backgroundColor: AppTheme.background,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: true,
+        automaticallyImplyLeading: false,
+        title: Text(
+          'Safety Alerts',
+          style: GoogleFonts.outfit(
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+            color: AppTheme.primary,
+          ),
+        ),
       ),
       body: state.activeAlerts.isEmpty
           ? Center(

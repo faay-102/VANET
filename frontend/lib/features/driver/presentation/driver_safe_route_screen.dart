@@ -8,8 +8,20 @@ class DriverSafeRouteScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: AppTheme.background,
       appBar: AppBar(
-        title: Text('AI Safe Detour Routing (A*)', style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
+        backgroundColor: AppTheme.background,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: true,
+        title: Text(
+          'AI Safe Detour Routing',
+          style: GoogleFonts.outfit(
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+            color: AppTheme.primary,
+          ),
+        ),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
@@ -32,7 +44,7 @@ class DriverSafeRouteScreen extends StatelessWidget {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'Current Origin: Blue Area, Islamabad',
+                          'Origin: Simulation Node A (Highway Sector 1)',
                           style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 13.5),
                         ),
                       ),
@@ -51,7 +63,7 @@ class DriverSafeRouteScreen extends StatelessWidget {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'Destination: PIMS Hospital / G-8 Medical Hub',
+                          'Destination: Simulation Node F (Emergency Hub)',
                           style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 13.5),
                         ),
                       ),
@@ -63,30 +75,37 @@ class DriverSafeRouteScreen extends StatelessWidget {
 
             const SizedBox(height: 16),
 
-            // Route Comparison (Primary Safe Route vs Compromised Direct Route)
-            Text('Recommended Safe Trajectory', style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 14)),
+            // Route Comparison (Primary Safe Route vs Blocked / Compromised Route)
+            Text(
+              'Recommended Safe Trajectory',
+              style: GoogleFonts.outfit(
+                fontWeight: FontWeight.bold,
+                fontSize: 15,
+                color: AppTheme.primary,
+              ),
+            ),
             const SizedBox(height: 10),
 
             _routeOptionCard(
-              title: 'Route A — AI Verified Safe Corridor (Recommended)',
-              via: 'Via 7th Avenue & Faisal Avenue (Avoids Sector F-8 Sybil Cluster)',
-              eta: '11 mins (6.4 km)',
+              title: 'Detour Route — A → B → C → F (Recommended)',
+              via: 'Avoids blocked Road D-C & low-trust nodes via Corridor B-C',
+              eta: '6 mins (4.8 km)',
               trustRating: '99% Verified Safe Nodes',
               trustColor: AppTheme.safe,
               isRecommended: true,
-              algorithm: 'Optimized via Dijkstra + A* Cost Function: Cost = Distance + 2.5*(1 - NodeTrust)',
+              algorithm: 'Computed via Dijkstra (A* benchmarked): Cost = 0.40·Distance + 0.40·Traffic + 0.20·AccidentRisk',
             ),
 
             const SizedBox(height: 12),
 
             _routeOptionCard(
-              title: 'Route B — Direct Route (Security Alert)',
-              via: 'Via Margalla Road',
-              eta: '14 mins (5.1 km)',
-              trustRating: '52% High Risk (3 Spoofed Telemetry Nodes)',
+              title: 'Primary Route — A → D → C → F (Blocked / Risk)',
+              via: 'Via Road Segment D-C (Active Accident Blockage)',
+              eta: '14 mins (5.2 km)',
+              trustRating: '52% High Risk (Active Blockage & Anomalies)',
               trustColor: AppTheme.error,
               isRecommended: false,
-              algorithm: 'Contains 2 vehicles with active False Speed Injection warnings.',
+              algorithm: 'Segment ROAD_DC flagged for collision blockage and suspicious telemetry alerts.',
             ),
           ],
         ),

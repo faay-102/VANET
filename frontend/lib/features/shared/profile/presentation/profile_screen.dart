@@ -30,7 +30,7 @@ final kAvatarOptions = [
     icon: Icons.person_rounded,
     bgColor: Color(0xFFEFF6FF),
     iconColor: Color(0xFF2563EB),
-    label: 'Standard Admin',
+    label: 'Standard Profile',
   ),
   const AvatarOption(
     icon: Icons.shield_rounded,
@@ -70,8 +70,16 @@ class ProfileScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final authState = ref.watch(authProvider);
-    final String email = authState.email ?? ref.watch(profileEmailProvider);
-    final String name = email.startsWith('admin') ? "Admin Operator" : ref.watch(profileNameProvider);
+    final bool isAdmin = (authState.role?.toLowerCase() == 'admin') ||
+        (authState.email?.startsWith('admin') ?? false);
+    final String email = authState.email ??
+        (isAdmin ? ref.watch(profileEmailProvider) : 'driver@vanet.com');
+    final String storedName = ref.watch(profileNameProvider);
+    final String name = isAdmin
+        ? "Admin Operator"
+        : (storedName == "Admin Operator" ? "Vehicle Driver" : storedName);
+    final String roleLabel =
+        isAdmin ? 'System Administrator' : 'Connected Vehicle Driver';
     final int avatarIndex = ref.watch(profileAvatarProvider).clamp(0, kAvatarOptions.length - 1);
     final avatar = kAvatarOptions[avatarIndex];
     final customImage = ref.watch(profileCustomImageProvider);
@@ -179,7 +187,7 @@ class ProfileScreen extends ConsumerWidget {
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
-                        'System Administrator',
+                        roleLabel,
                         style: GoogleFonts.outfit(
                           color: AppTheme.primary,
                           fontSize: 11.5,

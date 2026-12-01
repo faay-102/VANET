@@ -8,15 +8,27 @@ class DriverHazardsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: AppTheme.background,
       appBar: AppBar(
-        title: Text('Accident & Road Hazards', style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
+        backgroundColor: AppTheme.background,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: true,
+        title: Text(
+          'Accident & Road Hazards',
+          style: GoogleFonts.outfit(
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+            color: AppTheme.primary,
+          ),
+        ),
       ),
       body: ListView(
         padding: const EdgeInsets.all(16.0),
         children: [
           _hazardCard(
             title: 'Sudden Braking Warning',
-            location: '150m Ahead • Sector F-7 / Blue Area',
+            location: '150m Ahead • Road Segment A-B (Junction 1)',
             severity: 'CRITICAL',
             severityColor: AppTheme.error,
             icon: Icons.car_crash_rounded,
@@ -25,20 +37,20 @@ class DriverHazardsScreen extends StatelessWidget {
           ),
           _hazardCard(
             title: 'Slippery Road Surface (RSU-04)',
-            location: '400m Ahead • 9th Avenue Underpass',
+            location: '400m Ahead • Corridor Node C Underpass',
             severity: 'WARNING',
             severityColor: const Color(0xFFD97706),
             icon: Icons.water_drop_rounded,
-            description: 'Roadside Unit #04 optical sensors detected standing water & low tire traction. Recommended speed: < 40 km/h.',
+            description: 'Roadside Unit #04 optical sensors detected low traction surface. Recommended speed: < 40 km/h.',
             time: '4 mins ago',
           ),
           _hazardCard(
-            title: 'Minor Multi-Vehicle Collision',
-            location: '1.2 km Ahead • Kashmir Highway Exit 3',
+            title: 'Multi-Vehicle Blockage (ROAD_DC)',
+            location: '1.2 km Ahead • Road Segment D-C',
             severity: 'ADVISORY',
             severityColor: const Color(0xFF2563EB),
             icon: Icons.minor_crash_rounded,
-            description: '2 vehicles pulled over on right shoulder. Lane 1 & 2 clear. Traffic moving at 35 km/h.',
+            description: 'Segment ROAD_DC obstructed. Dijkstra detour route active via A → B → C → F.',
             time: '18 mins ago',
           ),
         ],

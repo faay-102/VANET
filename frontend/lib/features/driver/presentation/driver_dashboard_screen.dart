@@ -16,6 +16,21 @@ class DriverDashboardScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: AppTheme.background,
+      appBar: AppBar(
+        backgroundColor: AppTheme.background,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: true,
+        automaticallyImplyLeading: false,
+        title: Text(
+          'Driver Dashboard',
+          style: GoogleFonts.outfit(
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+            color: AppTheme.primary,
+          ),
+        ),
+      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),
         child: ResponsiveContainer(
@@ -245,13 +260,13 @@ class DriverDashboardScreen extends ConsumerWidget {
               const SizedBox(height: 16),
             ],
 
-            // 🔹 3. Quick Action Grid (10 Module Access)
+            // 🔹 3. Driver Tools Grid (All Merged Sidebar Options)
             Text(
-              'Personal Safety & Assist Modules',
+              'Driver Tools',
               style: GoogleFonts.outfit(
-                fontSize: 15,
+                fontSize: 15.5,
                 fontWeight: FontWeight.bold,
-                color: AppTheme.textPrimary,
+                color: AppTheme.primary,
               ),
             ),
             const SizedBox(height: 10),
@@ -266,16 +281,8 @@ class DriverDashboardScreen extends ConsumerWidget {
               children: [
                 _buildActionCard(
                   context,
-                  title: 'Nearby Radar',
-                  subtitle: '${driverState.nearbyVehicles.length} vehicles detected',
-                  icon: Icons.radar_rounded,
-                  color: const Color(0xFF2563EB),
-                  onTap: () => context.push('/driver/nearby'),
-                ),
-                _buildActionCard(
-                  context,
-                  title: 'Safe Route (A*)',
-                  subtitle: 'Fast, secure corridor',
+                  title: 'Safe Route',
+                  subtitle: 'Fast detour paths',
                   icon: Icons.alt_route_rounded,
                   color: const Color(0xFF059669),
                   onTap: () => context.push('/driver/safe-route'),
@@ -283,7 +290,7 @@ class DriverDashboardScreen extends ConsumerWidget {
                 _buildActionCard(
                   context,
                   title: 'AI Explanation',
-                  subtitle: 'Plain XAI breakdown',
+                  subtitle: 'Why a car was flagged',
                   icon: Icons.psychology_rounded,
                   color: const Color(0xFF7C3AED),
                   onTap: () => context.push('/driver/xai/V1023'),
@@ -291,7 +298,7 @@ class DriverDashboardScreen extends ConsumerWidget {
                 _buildActionCard(
                   context,
                   title: 'Emergency Siren',
-                  subtitle: 'Preemption clearance',
+                  subtitle: 'Corridor & priority',
                   icon: Icons.emergency_rounded,
                   color: const Color(0xFFDC2626),
                   onTap: () => context.push('/driver/emergency'),
@@ -299,7 +306,7 @@ class DriverDashboardScreen extends ConsumerWidget {
                 _buildActionCard(
                   context,
                   title: 'Road Hazards',
-                  subtitle: 'Slippery & crash alerts',
+                  subtitle: 'Accident & crash feed',
                   icon: Icons.car_crash_rounded,
                   color: const Color(0xFFD97706),
                   onTap: () => context.push('/driver/hazards'),
@@ -307,143 +314,22 @@ class DriverDashboardScreen extends ConsumerWidget {
                 _buildActionCard(
                   context,
                   title: 'My Vehicle Info',
-                  subtitle: 'OBU & trust stats',
+                  subtitle: 'OBU & trust status',
                   icon: Icons.directions_car_rounded,
-                  color: const Color(0xFF475569),
+                  color: const Color(0xFF2563EB),
                   onTap: () => context.push('/driver/my-vehicle'),
                 ),
+                _buildActionCard(
+                  context,
+                  title: 'Trip History',
+                  subtitle: 'Past alerts & routes',
+                  icon: Icons.history_rounded,
+                  color: const Color(0xFF475569),
+                  onTap: () => context.push('/driver/history'),
+                ),
               ],
             ),
-
             const SizedBox(height: 16),
-
-            // 🔹 4. Nearby Vehicles Glance List
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Surrounding V2V Nodes',
-                  style: GoogleFonts.outfit(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-                TextButton(
-                  onPressed: () => context.push('/driver/nearby'),
-                  child: Text(
-                    'View Radar',
-                    style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 12),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-
-            ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: driverState.nearbyVehicles.take(3).length,
-              separatorBuilder: (_, __) => const SizedBox(height: 8),
-              itemBuilder: (context, index) {
-                final vehicle = driverState.nearbyVehicles[index];
-                final isUntrusted = vehicle.trustStatus == 'Untrusted';
-                final isEmergency = vehicle.isEmergency;
-
-                return Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: AppTheme.surface,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: isUntrusted ? AppTheme.error.withOpacity(0.3) : AppTheme.border,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: isEmergency
-                              ? AppTheme.error.withOpacity(0.12)
-                              : isUntrusted
-                                  ? AppTheme.error.withOpacity(0.1)
-                                  : AppTheme.safe.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Icon(
-                          isEmergency
-                              ? Icons.emergency_rounded
-                              : isUntrusted
-                                  ? Icons.warning_amber_rounded
-                                  : Icons.directions_car_rounded,
-                          color: isEmergency
-                              ? AppTheme.error
-                              : isUntrusted
-                                  ? AppTheme.error
-                                  : AppTheme.safe,
-                          size: 18,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Text(
-                                  vehicle.id,
-                                  style: GoogleFonts.outfit(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13.5,
-                                  ),
-                                ),
-                                if (isEmergency) ...[
-                                  const SizedBox(width: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                    decoration: BoxDecoration(
-                                      color: AppTheme.error,
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                    child: Text(
-                                      'PRIORITY',
-                                      style: GoogleFonts.outfit(
-                                        color: AppTheme.surface,
-                                        fontSize: 9,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                            Text(
-                              'Speed: ${vehicle.speed.toInt()} km/h • Trust: ${(vehicle.trustScore * 100).toInt()}%',
-                              style: GoogleFonts.outfit(
-                                fontSize: 11.5,
-                                color: AppTheme.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (isUntrusted)
-                        OutlinedButton(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppTheme.error,
-                            side: const BorderSide(color: AppTheme.error),
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          ),
-                          onPressed: () => context.push('/driver/xai/${vehicle.id}'),
-                          child: Text('Why?', style: GoogleFonts.outfit(fontSize: 11, fontWeight: FontWeight.bold)),
-                        ),
-                    ],
-                  ),
-                );
-              },
-            ),
           ],
         ),
         ),
