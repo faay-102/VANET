@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -21,8 +20,10 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   @override
   void initState() {
     super.initState();
-    _nameController = TextEditingController(text: ref.read(profileNameProvider));
-    _emailController = TextEditingController(text: ref.read(profileEmailProvider));
+    _nameController =
+        TextEditingController(text: ref.read(profileNameProvider));
+    _emailController =
+        TextEditingController(text: ref.read(profileEmailProvider));
   }
 
   @override
@@ -97,7 +98,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                       backgroundColor: AppTheme.primary,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 13),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10)),
                       elevation: 0,
                     ),
                     icon: const Icon(Icons.photo_library_rounded, size: 20),
@@ -112,13 +114,16 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                       Navigator.pop(ctx);
                       final bytes = await pickImageFromGallery();
                       if (bytes != null) {
-                        ref.read(profileCustomImageProvider.notifier).state = bytes;
+                        ref.read(profileCustomImageProvider.notifier).state =
+                            bytes;
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text(
                                 'Profile picture successfully loaded from gallery!',
-                                style: GoogleFonts.outfit(fontSize: 12.5, fontWeight: FontWeight.w600),
+                                style: GoogleFonts.outfit(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600),
                               ),
                               backgroundColor: AppTheme.safe,
                               duration: const Duration(seconds: 2),
@@ -135,14 +140,17 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                   Align(
                     alignment: Alignment.center,
                     child: TextButton.icon(
-                      style: TextButton.styleFrom(foregroundColor: AppTheme.error),
+                      style:
+                          TextButton.styleFrom(foregroundColor: AppTheme.error),
                       icon: const Icon(Icons.delete_outline_rounded, size: 18),
                       label: Text(
                         'Remove Custom Photo & Use Role Icon',
-                        style: GoogleFonts.outfit(fontSize: 12.5, fontWeight: FontWeight.w600),
+                        style: GoogleFonts.outfit(
+                            fontSize: 12.5, fontWeight: FontWeight.w600),
                       ),
                       onPressed: () {
-                        ref.read(profileCustomImageProvider.notifier).state = null;
+                        ref.read(profileCustomImageProvider.notifier).state =
+                            null;
                         Navigator.pop(ctx);
                       },
                     ),
@@ -180,7 +188,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                     return InkWell(
                       borderRadius: BorderRadius.circular(12),
                       onTap: () {
-                        ref.read(profileCustomImageProvider.notifier).state = null;
+                        ref.read(profileCustomImageProvider.notifier).state =
+                            null;
                         ref.read(profileAvatarProvider.notifier).state = idx;
                         Navigator.pop(ctx);
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -216,7 +225,9 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                               overflow: TextOverflow.ellipsis,
                               style: GoogleFonts.outfit(
                                 fontSize: 11,
-                                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                                fontWeight: isSelected
+                                    ? FontWeight.bold
+                                    : FontWeight.w500,
                                 color: AppTheme.textPrimary,
                               ),
                             ),
@@ -261,7 +272,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final avatarIdx = ref.watch(profileAvatarProvider).clamp(0, kAvatarOptions.length - 1);
+    final avatarIdx =
+        ref.watch(profileAvatarProvider).clamp(0, kAvatarOptions.length - 1);
     final avatar = kAvatarOptions[avatarIdx];
     final customImage = ref.watch(profileCustomImageProvider);
 
@@ -273,7 +285,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
         scrolledUnderElevation: 0,
         centerTitle: true,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: AppTheme.textPrimary),
+          icon: const Icon(Icons.arrow_back_ios_new_rounded,
+              size: 18, color: AppTheme.textPrimary),
           onPressed: () => context.pop(),
         ),
         title: Text(
@@ -343,7 +356,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                           decoration: BoxDecoration(
                             color: AppTheme.primary,
                             shape: BoxShape.circle,
-                            border: Border.all(color: AppTheme.surface, width: 2),
+                            border:
+                                Border.all(color: AppTheme.surface, width: 2),
                           ),
                           child: const Icon(
                             Icons.camera_alt_rounded,
@@ -401,15 +415,17 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                     const SizedBox(height: 8),
                     TextField(
                       controller: _nameController,
-                      style: GoogleFonts.outfit(color: AppTheme.textPrimary, fontSize: 13.5),
+                      style: GoogleFonts.outfit(
+                          color: AppTheme.textPrimary, fontSize: 13.5),
                       decoration: InputDecoration(
-                        prefixIcon: const Icon(Icons.person_outline_rounded, size: 20, color: AppTheme.primary),
+                        prefixIcon: const Icon(Icons.person_outline_rounded,
+                            size: 20, color: AppTheme.primary),
                         hintText: 'Enter name',
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 12),
                       ),
                     ),
                     const SizedBox(height: 20),
-
                     Text(
                       'EMAIL ADDRESS',
                       style: GoogleFonts.outfit(
@@ -423,11 +439,14 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                     TextField(
                       controller: _emailController,
                       keyboardType: TextInputType.emailAddress,
-                      style: GoogleFonts.outfit(color: AppTheme.textPrimary, fontSize: 13.5),
+                      style: GoogleFonts.outfit(
+                          color: AppTheme.textPrimary, fontSize: 13.5),
                       decoration: InputDecoration(
-                        prefixIcon: const Icon(Icons.alternate_email_rounded, size: 20, color: AppTheme.primary),
+                        prefixIcon: const Icon(Icons.alternate_email_rounded,
+                            size: 20, color: AppTheme.primary),
                         hintText: 'Enter email address',
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 12),
                       ),
                     ),
                   ],
@@ -443,7 +462,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppTheme.primary,
                     foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
                     elevation: 0,
                   ),
                   onPressed: _save,

@@ -14,6 +14,8 @@ dependencies:
 
   # Networking & REST API
   http: ^1.2.0
+  dio: ^5.4.0
+  firebase_messaging: ^15.1.0
 
   # Routing
   go_router: ^13.0.0

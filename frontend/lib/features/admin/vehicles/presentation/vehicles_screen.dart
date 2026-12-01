@@ -14,7 +14,6 @@ class VehiclesScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(dashboardProvider);
-    final notifier = ref.read(dashboardProvider.notifier);
     final searchQuery = ref.watch(vehiclesSearchQueryProvider);
 
     final filteredVehicles = state.vehicles.where((v) {
@@ -41,17 +40,20 @@ class VehiclesScreen extends ConsumerWidget {
         actions: [
           IconButton(
             tooltip: 'Trust Management Engine',
-            icon: const Icon(Icons.verified_user_outlined, color: AppTheme.textPrimary, size: 21),
+            icon: const Icon(Icons.verified_user_outlined,
+                color: AppTheme.textPrimary, size: 21),
             onPressed: () => context.push('/trust'),
           ),
           IconButton(
             tooltip: 'AI Model Lab',
-            icon: const Icon(Icons.science_outlined, color: AppTheme.textPrimary, size: 21),
+            icon: const Icon(Icons.science_outlined,
+                color: AppTheme.textPrimary, size: 21),
             onPressed: () => context.push('/model-lab'),
           ),
           IconButton(
             tooltip: 'Live Highway Simulator',
-            icon: const Icon(Icons.directions_car_outlined, color: AppTheme.textPrimary, size: 21),
+            icon: const Icon(Icons.directions_car_outlined,
+                color: AppTheme.textPrimary, size: 21),
             onPressed: () => context.push('/simulation'),
           ),
           // Add Custom Vehicle for Testing
@@ -64,9 +66,12 @@ class VehiclesScreen extends ConsumerWidget {
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.primary,
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                textStyle: GoogleFonts.outfit(fontSize: 11.5, fontWeight: FontWeight.bold),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8)),
+                textStyle: GoogleFonts.outfit(
+                    fontSize: 11.5, fontWeight: FontWeight.bold),
               ),
             ),
           ),
@@ -74,7 +79,8 @@ class VehiclesScreen extends ConsumerWidget {
       ),
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: Responsive.maxContentWidth),
+          constraints:
+              const BoxConstraints(maxWidth: Responsive.maxContentWidth),
           child: Column(
             children: [
               // 🔹 Top Info Banner for Evaluators & Testers
@@ -88,7 +94,8 @@ class VehiclesScreen extends ConsumerWidget {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.science_outlined, color: AppTheme.primary, size: 20),
+                    const Icon(Icons.science_outlined,
+                        color: AppTheme.primary, size: 20),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
@@ -107,23 +114,30 @@ class VehiclesScreen extends ConsumerWidget {
               // 🔹 Search Box
               Container(
                 color: AppTheme.surface,
-                padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
                 child: Container(
                   decoration: BoxDecoration(
                     color: AppTheme.secondarySurface,
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: TextField(
-                    onChanged: (val) => ref.read(vehiclesSearchQueryProvider.notifier).state = val,
-                    style: GoogleFonts.outfit(color: AppTheme.textPrimary, fontSize: 13.5),
+                    onChanged: (val) => ref
+                        .read(vehiclesSearchQueryProvider.notifier)
+                        .state = val,
+                    style: GoogleFonts.outfit(
+                        color: AppTheme.textPrimary, fontSize: 13.5),
                     decoration: InputDecoration(
                       hintText: 'Search by Vehicle ID or Status...',
-                      hintStyle: GoogleFonts.outfit(color: AppTheme.textSecondary, fontSize: 13),
-                      prefixIcon: const Icon(Icons.search_rounded, size: 19, color: AppTheme.textSecondary),
+                      hintStyle: GoogleFonts.outfit(
+                          color: AppTheme.textSecondary, fontSize: 13),
+                      prefixIcon: const Icon(Icons.search_rounded,
+                          size: 19, color: AppTheme.textSecondary),
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
                       focusedBorder: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 12),
                     ),
                   ),
                 ),
@@ -133,7 +147,8 @@ class VehiclesScreen extends ConsumerWidget {
               // 🔹 Table Header
               Container(
                 color: AppTheme.surface,
-                padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 12.0),
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 14.0, vertical: 12.0),
                 child: Row(
                   children: [
                     Expanded(
@@ -184,18 +199,24 @@ class VehiclesScreen extends ConsumerWidget {
                 child: ListView.separated(
                   physics: const BouncingScrollPhysics(),
                   itemCount: filteredVehicles.length,
-                  separatorBuilder: (context, index) => const Divider(color: AppTheme.border, height: 1),
+                  separatorBuilder: (context, index) =>
+                      const Divider(color: AppTheme.border, height: 1),
                   itemBuilder: (context, index) {
                     final v = filteredVehicles[index];
                     final isTrusted = v.trustStatus.toLowerCase() == 'trusted';
-                    final isSuspicious = v.trustStatus.toLowerCase() == 'suspicious';
-                    final statusColor = isTrusted ? AppTheme.safe : (isSuspicious ? AppTheme.warning : AppTheme.error);
+                    final isSuspicious =
+                        v.trustStatus.toLowerCase() == 'suspicious';
+                    final statusColor = isTrusted
+                        ? AppTheme.safe
+                        : (isSuspicious ? AppTheme.warning : AppTheme.error);
 
                     return InkWell(
-                      onTap: () => _showVehicleActionSheet(context, ref, v.id, v.trustScore, v.attackType),
+                      onTap: () => _showVehicleActionSheet(
+                          context, ref, v.id, v.trustScore, v.attackType),
                       child: Container(
                         color: AppTheme.surface,
-                        padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 12.0),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14.0, vertical: 12.0),
                         child: Row(
                           children: [
                             // Vehicle ID & Type Badge
@@ -204,8 +225,12 @@ class VehiclesScreen extends ConsumerWidget {
                               child: Row(
                                 children: [
                                   Icon(
-                                    v.isEmergency ? Icons.local_hospital_rounded : Icons.directions_car_rounded,
-                                    color: v.isEmergency ? const Color(0xFFE45D3F) : AppTheme.textSecondary,
+                                    v.isEmergency
+                                        ? Icons.local_hospital_rounded
+                                        : Icons.directions_car_rounded,
+                                    color: v.isEmergency
+                                        ? const Color(0xFFE45D3F)
+                                        : AppTheme.textSecondary,
                                     size: 18,
                                   ),
                                   const SizedBox(width: 8),
@@ -245,7 +270,8 @@ class VehiclesScreen extends ConsumerWidget {
                                 children: [
                                   Flexible(
                                     child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 7, vertical: 2.5),
                                       decoration: BoxDecoration(
                                         color: statusColor.withOpacity(0.12),
                                         borderRadius: BorderRadius.circular(16),
@@ -265,11 +291,13 @@ class VehiclesScreen extends ConsumerWidget {
                                   const SizedBox(width: 4),
                                   // Quick Attack Test Button (Compact)
                                   InkWell(
-                                    onTap: () => _showInjectAttackSheet(context, ref, v.id),
+                                    onTap: () => _showInjectAttackSheet(
+                                        context, ref, v.id),
                                     borderRadius: BorderRadius.circular(6),
                                     child: Container(
                                       padding: const EdgeInsets.all(3),
-                                      child: const Icon(Icons.bolt_rounded, size: 18, color: Color(0xFFE45D3F)),
+                                      child: const Icon(Icons.bolt_rounded,
+                                          size: 18, color: Color(0xFFE45D3F)),
                                     ),
                                   ),
                                 ],
@@ -290,7 +318,8 @@ class VehiclesScreen extends ConsumerWidget {
   }
 
   // 🔹 Modal: Choose between Injecting Attack or Viewing SHAP Explanation
-  void _showVehicleActionSheet(BuildContext context, WidgetRef ref, String vehicleId, double score, String attackType) {
+  void _showVehicleActionSheet(BuildContext context, WidgetRef ref,
+      String vehicleId, double score, String attackType) {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.white,
@@ -309,7 +338,8 @@ class VehiclesScreen extends ConsumerWidget {
                   children: [
                     CircleAvatar(
                       backgroundColor: AppTheme.primaryLight,
-                      child: const Icon(Icons.directions_car_rounded, color: AppTheme.primary),
+                      child: const Icon(Icons.directions_car_rounded,
+                          color: AppTheme.primary),
                     ),
                     const SizedBox(width: 12),
                     Column(
@@ -317,11 +347,13 @@ class VehiclesScreen extends ConsumerWidget {
                       children: [
                         Text(
                           'Vehicle Node $vehicleId',
-                          style: GoogleFonts.outfit(fontSize: 17, fontWeight: FontWeight.bold),
+                          style: GoogleFonts.outfit(
+                              fontSize: 17, fontWeight: FontWeight.bold),
                         ),
                         Text(
                           'Trust: ${score.toInt()}% • Last Flag: $attackType',
-                          style: GoogleFonts.outfit(fontSize: 12, color: AppTheme.textSecondary),
+                          style: GoogleFonts.outfit(
+                              fontSize: 12, color: AppTheme.textSecondary),
                         ),
                       ],
                     ),
@@ -330,32 +362,47 @@ class VehiclesScreen extends ConsumerWidget {
                 const SizedBox(height: 18),
                 const Divider(),
                 ListTile(
-                  leading: const Icon(Icons.bolt_rounded, color: Color(0xFFE45D3F)),
-                  title: Text('Inject Test Attack', style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
-                  subtitle: Text('Simulate speed, GPS, or fake emergency misbehavior to test the AI', style: GoogleFonts.outfit(fontSize: 12)),
+                  leading:
+                      const Icon(Icons.bolt_rounded, color: Color(0xFFE45D3F)),
+                  title: Text('Inject Test Attack',
+                      style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
+                  subtitle: Text(
+                      'Simulate speed, GPS, or fake emergency misbehavior to test the AI',
+                      style: GoogleFonts.outfit(fontSize: 12)),
                   onTap: () {
                     Navigator.pop(ctx);
                     _showInjectAttackSheet(context, ref, vehicleId);
                   },
                 ),
                 ListTile(
-                  leading: const Icon(Icons.psychology_rounded, color: Color(0xFF6366F1)),
-                  title: Text('View Explainable AI (SHAP)', style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
-                  subtitle: Text('Inspect feature attribution and reasoning from the ML classifier', style: GoogleFonts.outfit(fontSize: 12)),
+                  leading: const Icon(Icons.psychology_rounded,
+                      color: Color(0xFF6366F1)),
+                  title: Text('View Explainable AI (SHAP)',
+                      style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
+                  subtitle: Text(
+                      'Inspect feature attribution and reasoning from the ML classifier',
+                      style: GoogleFonts.outfit(fontSize: 12)),
                   onTap: () {
                     Navigator.pop(ctx);
                     context.push('/vehicles/$vehicleId/explanation');
                   },
                 ),
                 ListTile(
-                  leading: const Icon(Icons.refresh_rounded, color: AppTheme.safe),
-                  title: Text('Reset Trust to 95%', style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
-                  subtitle: Text('Restore vehicle to normal certified behavior', style: GoogleFonts.outfit(fontSize: 12)),
+                  leading:
+                      const Icon(Icons.refresh_rounded, color: AppTheme.safe),
+                  title: Text('Reset Trust to 95%',
+                      style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
+                  subtitle: Text('Restore vehicle to normal certified behavior',
+                      style: GoogleFonts.outfit(fontSize: 12)),
                   onTap: () {
-                    ref.read(dashboardProvider.notifier).resetVehicleTrust(vehicleId);
+                    ref
+                        .read(dashboardProvider.notifier)
+                        .resetVehicleTrust(vehicleId);
                     Navigator.pop(ctx);
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Vehicle $vehicleId trust score restored to 95%.')),
+                      SnackBar(
+                          content: Text(
+                              'Vehicle $vehicleId trust score restored to 95%.')),
                     );
                   },
                 ),
@@ -368,7 +415,8 @@ class VehiclesScreen extends ConsumerWidget {
   }
 
   // 🔹 Modal: Inject Specific Attack Scenarios
-  void _showInjectAttackSheet(BuildContext context, WidgetRef ref, String vehicleId) {
+  void _showInjectAttackSheet(
+      BuildContext context, WidgetRef ref, String vehicleId) {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.white,
@@ -385,11 +433,13 @@ class VehiclesScreen extends ConsumerWidget {
               children: [
                 Text(
                   'Select Attack to Inject on $vehicleId',
-                  style: GoogleFonts.outfit(fontSize: 17, fontWeight: FontWeight.bold),
+                  style: GoogleFonts.outfit(
+                      fontSize: 17, fontWeight: FontWeight.bold),
                 ),
                 Text(
                   'The ML Misbehavior Detector will evaluate kinematic & spatial deltas in real-time.',
-                  style: GoogleFonts.outfit(fontSize: 12, color: AppTheme.textSecondary),
+                  style: GoogleFonts.outfit(
+                      fontSize: 12, color: AppTheme.textSecondary),
                 ),
                 const SizedBox(height: 14),
                 _attackOption(
@@ -398,7 +448,8 @@ class VehiclesScreen extends ConsumerWidget {
                   ref: ref,
                   vehicleId: vehicleId,
                   title: 'Speed Anomaly (Kinematic Attack)',
-                  subtitle: 'Transmits velocity at 142 km/h with sudden 7.8 m/s² acceleration spike',
+                  subtitle:
+                      'Transmits velocity at 142 km/h with sudden 7.8 m/s² acceleration spike',
                   icon: Icons.speed_rounded,
                   attackType: 'Speed Anomaly',
                 ),
@@ -408,7 +459,8 @@ class VehiclesScreen extends ConsumerWidget {
                   ref: ref,
                   vehicleId: vehicleId,
                   title: 'GPS Position Spoofing',
-                  subtitle: 'Injects conflicting coordinates outside RSU radio communication range',
+                  subtitle:
+                      'Injects conflicting coordinates outside RSU radio communication range',
                   icon: Icons.pin_drop_rounded,
                   attackType: 'Position Spoofing',
                 ),
@@ -418,7 +470,8 @@ class VehiclesScreen extends ConsumerWidget {
                   ref: ref,
                   vehicleId: vehicleId,
                   title: 'Fake Emergency Claim',
-                  subtitle: 'Claims priority preemption siren without certified cryptographic signature',
+                  subtitle:
+                      'Claims priority preemption siren without certified cryptographic signature',
                   icon: Icons.emergency_rounded,
                   attackType: 'Fake Emergency Claim',
                 ),
@@ -428,7 +481,8 @@ class VehiclesScreen extends ConsumerWidget {
                   ref: ref,
                   vehicleId: vehicleId,
                   title: 'Sybil Identity Attack',
-                  subtitle: 'Rapidly broadcasts multiple fake sender IDs from one transmitter',
+                  subtitle:
+                      'Rapidly broadcasts multiple fake sender IDs from one transmitter',
                   icon: Icons.group_work_rounded,
                   attackType: 'Sybil Identity Attack',
                 ),
@@ -458,8 +512,12 @@ class VehiclesScreen extends ConsumerWidget {
         backgroundColor: const Color(0xFFE45D3F).withOpacity(0.12),
         child: Icon(icon, color: const Color(0xFFE45D3F), size: 18),
       ),
-      title: Text(title, style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 13.5)),
-      subtitle: Text(subtitle, style: GoogleFonts.outfit(fontSize: 11.5, color: AppTheme.textSecondary)),
+      title: Text(title,
+          style:
+              GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 13.5)),
+      subtitle: Text(subtitle,
+          style: GoogleFonts.outfit(
+              fontSize: 11.5, color: AppTheme.textSecondary)),
       onTap: () {
         Navigator.pop(ctx);
         ref.read(dashboardProvider.notifier).injectAttackOnVehicle(
@@ -470,7 +528,8 @@ class VehiclesScreen extends ConsumerWidget {
           SnackBar(
             backgroundColor: const Color(0xFF0F172A),
             behavior: SnackBarBehavior.floating,
-            content: Text('$attackType injected on $vehicleId! Trust penalized.'),
+            content:
+                Text('$attackType injected on $vehicleId! Trust penalized.'),
             action: SnackBarAction(
               label: 'VIEW SHAP',
               textColor: const Color(0xFFE45D3F),
@@ -486,7 +545,8 @@ class VehiclesScreen extends ConsumerWidget {
 
   // 🔹 Dialog: Add New Vehicle Node
   void _showAddVehicleDialog(BuildContext context, WidgetRef ref) {
-    final idController = TextEditingController(text: 'V-${(100 + (DateTime.now().millisecondsSinceEpoch % 800))}');
+    final idController = TextEditingController(
+        text: 'V-${(100 + (DateTime.now().millisecondsSinceEpoch % 800))}');
     bool isEmergency = false;
 
     showDialog(
@@ -496,26 +556,34 @@ class VehiclesScreen extends ConsumerWidget {
           builder: (dialogCtx, setDialogState) {
             return AlertDialog(
               backgroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: Text('Deploy New Vehicle Node', style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16)),
+              title: Text('Deploy New Vehicle Node',
+                  style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Register a new connected vehicle into the live VANET mesh.', style: GoogleFonts.outfit(fontSize: 12, color: AppTheme.textSecondary)),
+                  Text(
+                      'Register a new connected vehicle into the live VANET mesh.',
+                      style: GoogleFonts.outfit(
+                          fontSize: 12, color: AppTheme.textSecondary)),
                   const SizedBox(height: 14),
                   TextField(
                     controller: idController,
                     decoration: InputDecoration(
                       labelText: 'Vehicle ID',
                       labelStyle: GoogleFonts.outfit(fontSize: 13),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10)),
                     ),
                   ),
                   const SizedBox(height: 12),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: Text('Emergency Vehicle (Ambulance)', style: GoogleFonts.outfit(fontSize: 13, fontWeight: FontWeight.w600)),
+                    title: Text('Emergency Vehicle (Ambulance)',
+                        style: GoogleFonts.outfit(
+                            fontSize: 13, fontWeight: FontWeight.w600)),
                     value: isEmergency,
                     activeColor: const Color(0xFFE45D3F),
                     onChanged: (val) {
@@ -527,7 +595,8 @@ class VehiclesScreen extends ConsumerWidget {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(ctx),
-                  child: Text('Cancel', style: GoogleFonts.outfit(color: AppTheme.textSecondary)),
+                  child: Text('Cancel',
+                      style: GoogleFonts.outfit(color: AppTheme.textSecondary)),
                 ),
                 ElevatedButton(
                   onPressed: () {
@@ -540,12 +609,16 @@ class VehiclesScreen extends ConsumerWidget {
                           );
                       Navigator.pop(ctx);
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Vehicle $id deployed to network!')),
+                        SnackBar(
+                            content: Text('Vehicle $id deployed to network!')),
                       );
                     }
                   },
-                  style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primary),
-                  child: Text('Deploy Node', style: GoogleFonts.outfit(fontWeight: FontWeight.bold, color: Colors.white)),
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.primary),
+                  child: Text('Deploy Node',
+                      style: GoogleFonts.outfit(
+                          fontWeight: FontWeight.bold, color: Colors.white)),
                 ),
               ],
             );

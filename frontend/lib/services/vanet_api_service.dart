@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:vanet_mobile/core/constants/api_endpoints.dart';
 import 'package:vanet_mobile/models/vehicle_model.dart';
-import 'package:vanet_mobile/models/alert_model.dart';
 import 'package:vanet_mobile/models/trust_model.dart';
 import 'package:vanet_mobile/models/explanation_model.dart';
 import 'package:vanet_mobile/models/route_model.dart';
@@ -31,7 +30,9 @@ class VanetApiService {
 
       if (response.statusCode == 200) {
         final List<dynamic> data = jsonDecode(response.body);
-        return data.map((json) => VehicleModel.fromJson(json as Map<String, dynamic>)).toList();
+        return data
+            .map((json) => VehicleModel.fromJson(json as Map<String, dynamic>))
+            .toList();
       }
       return [];
     } catch (e) {
@@ -68,11 +69,13 @@ class VanetApiService {
         "features": features,
       });
 
-      final response = await client.post(
-        Uri.parse('$baseUrl${ApiEndpoints.checkTelemetry}'),
-        headers: {'Content-Type': 'application/json'},
-        body: payload,
-      ).timeout(const Duration(seconds: 8));
+      final response = await client
+          .post(
+            Uri.parse('$baseUrl${ApiEndpoints.checkTelemetry}'),
+            headers: {'Content-Type': 'application/json'},
+            body: payload,
+          )
+          .timeout(const Duration(seconds: 8));
 
       if (response.statusCode == 200) {
         return jsonDecode(response.body) as Map<String, dynamic>;
@@ -88,7 +91,8 @@ class VanetApiService {
   Future<ExplanationModel?> getExplanation(String predictionId) async {
     try {
       final response = await client
-          .get(Uri.parse('$baseUrl${ApiEndpoints.getExplanation}/$predictionId'))
+          .get(
+              Uri.parse('$baseUrl${ApiEndpoints.getExplanation}/$predictionId'))
           .timeout(const Duration(seconds: 5));
 
       if (response.statusCode == 200) {
@@ -136,11 +140,13 @@ class VanetApiService {
         "traffic_condition": "Medium",
       });
 
-      final response = await client.post(
-        Uri.parse('$baseUrl${ApiEndpoints.routes}'),
-        headers: {'Content-Type': 'application/json'},
-        body: payload,
-      ).timeout(const Duration(seconds: 5));
+      final response = await client
+          .post(
+            Uri.parse('$baseUrl${ApiEndpoints.routes}'),
+            headers: {'Content-Type': 'application/json'},
+            body: payload,
+          )
+          .timeout(const Duration(seconds: 5));
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
@@ -167,11 +173,13 @@ class VanetApiService {
         "digital_identity": "DEFAULT_DIGITAL_SIG_VAL",
       });
 
-      final response = await client.post(
-        Uri.parse('$baseUrl${ApiEndpoints.requestPriority}'),
-        headers: {'Content-Type': 'application/json'},
-        body: payload,
-      ).timeout(const Duration(seconds: 5));
+      final response = await client
+          .post(
+            Uri.parse('$baseUrl${ApiEndpoints.requestPriority}'),
+            headers: {'Content-Type': 'application/json'},
+            body: payload,
+          )
+          .timeout(const Duration(seconds: 5));
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);

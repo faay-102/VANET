@@ -14,7 +14,6 @@ class DriverMapScreen extends ConsumerStatefulWidget {
 class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
     with SingleTickerProviderStateMixin {
   late AnimationController _animController;
-  bool _isPaused = false;
 
   // --- Active Interactive Control Selection ---
   // 'host' = user controls purple Host car
@@ -25,16 +24,19 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
 
   // Challenger Vehicle State
   Offset? _interactiveCarPos;
-  String _interactiveCarType = 'speed_attack'; // 'civilian', 'speed_attack', 'gps_spoof', 'ambulance'
+  String _interactiveCarType =
+      'speed_attack'; // 'civilian', 'speed_attack', 'gps_spoof', 'ambulance'
   String _interactiveCarLabel = 'ATK-707 (Speed Anomaly)';
   double _interactiveCarSpeed = 135.0; // km/h
 
   // Host Car Physical State (Purple-Blue, 'Host')
-  double _trainedCarLaneOffset = 0.0; // Target X: -110 (Lane 1), 0 (Lane 2), 110 (Lane 3)
-  double _trainedCarCurrentX = 0.0;   // Smoothly interpolated position
-  double _trainedCarSpeed = 60.0;     // km/h
-  int _hostLaneIndex = 0;             // -1 = Left, 0 = Center, 1 = Right
-  int _dodgeCooldownTicks = 0;        // Latching counter to prevent lane-hunting/shaking
+  double _trainedCarLaneOffset =
+      0.0; // Target X: -110 (Lane 1), 0 (Lane 2), 110 (Lane 3)
+  double _trainedCarCurrentX = 0.0; // Smoothly interpolated position
+  double _trainedCarSpeed = 60.0; // km/h
+  int _hostLaneIndex = 0; // -1 = Left, 0 = Center, 1 = Right
+  int _dodgeCooldownTicks =
+      0; // Latching counter to prevent lane-hunting/shaking
 
   bool _isEmergencyBraking = false;
   bool _isDodging = false;
@@ -53,7 +55,9 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
     _animController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 15),
-    )..addListener(_onTick)..repeat();
+    )
+      ..addListener(_onTick)
+      ..repeat();
   }
 
   @override
@@ -61,17 +65,6 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
     _animController.removeListener(_onTick);
     _animController.dispose();
     super.dispose();
-  }
-
-  void _togglePlayPause() {
-    setState(() {
-      _isPaused = !_isPaused;
-      if (_isPaused) {
-        _animController.stop();
-      } else {
-        _animController.repeat();
-      }
-    });
   }
 
   // --- Real-Time AI Autonomous Reaction Loop (With State Hysteresis) ---
@@ -89,7 +82,8 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
 
     // 1. Calculate Relative Kinematics
     final dx = targetPos.dx - playerPos.dx;
-    final dy = targetPos.dy - playerPos.dy; // Negative = Ahead, Positive = Behind
+    final dy =
+        targetPos.dy - playerPos.dy; // Negative = Ahead, Positive = Behind
     final distPixels = math.sqrt(dx * dx + dy * dy);
     final distMeters = (distPixels / 4.5).clamp(2.0, 150.0);
 
@@ -116,7 +110,8 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
     // Identify which discrete lane the Challenger is in: -1 (Left), 0 (Center), 1 (Right)
     final roadWidth = math.min(size.width * 0.90, 340.0);
     final laneWidth = roadWidth / 3.0;
-    final challengerLaneIndex = ((targetPos.dx - cx) / (laneWidth * 0.75)).round().clamp(-1, 1);
+    final challengerLaneIndex =
+        ((targetPos.dx - cx) / (laneWidth * 0.75)).round().clamp(-1, 1);
     final isSameLane = challengerLaneIndex == _hostLaneIndex;
     final isAheadDangerous = isSameLane && dy < 0 && dy > -180.0;
     final isCritClose = isSameLane && dy < 0 && dy > -65.0;
@@ -173,7 +168,8 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
           _trainedCarSpeed = 60.0;
 
           // Safely return to center lane when obstacle is behind or far away
-          if (_interactiveCarType != 'ambulance' && (dy > 40.0 || distMeters > 35.0)) {
+          if (_interactiveCarType != 'ambulance' &&
+              (dy > 40.0 || distMeters > 35.0)) {
             _hostLaneIndex = 0;
             _trainedCarLaneOffset = 0.0;
           }
@@ -217,40 +213,6 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
     setState(() {});
   }
 
-  // --- D-Pad Steering Controls ---
-  void _moveCar(double dX, double dY) {
-    final size = MediaQuery.of(context).size;
-    final cx = size.width * 0.5;
-    final roadWidth = math.min(size.width * 0.90, 340.0);
-    final laneWidth = roadWidth / 3.0;
-
-    if (_activeControl == 'host') {
-      // Steer Host!
-      setState(() {
-        if (dX != 0) {
-          // Lane Shift Left / Right
-          _hostLaneIndex = (_hostLaneIndex + (dX > 0 ? 1 : -1)).clamp(-1, 1);
-          _trainedCarLaneOffset = _hostLaneIndex * laneWidth;
-          _trainedCarCurrentX = _trainedCarLaneOffset;
-        }
-        if (dY < 0) {
-          _trainedCarSpeed = (_trainedCarSpeed + 10.0).clamp(0.0, 120.0);
-        } else if (dY > 0) {
-          _trainedCarSpeed = (_trainedCarSpeed - 15.0).clamp(0.0, 120.0);
-        }
-      });
-    } else {
-      // Steer Challenger!
-      if (_interactiveCarPos == null) return;
-      setState(() {
-        _interactiveCarPos = Offset(
-          (_interactiveCarPos!.dx + dX).clamp(30.0, size.width - 30.0),
-          (_interactiveCarPos!.dy + dY).clamp(80.0, size.height - 120.0),
-        );
-      });
-    }
-  }
-
   void _selectVehicleType(String type, String label, double speed) {
     setState(() {
       _interactiveCarType = type;
@@ -267,7 +229,10 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
 
     final playerPos = Offset(cx + _trainedCarCurrentX, size.height * 0.55);
     final targetPos = _interactiveCarPos ?? Offset(cx, size.height * 0.30);
-    final distMeters = (math.sqrt(math.pow(targetPos.dx - playerPos.dx, 2) + math.pow(targetPos.dy - playerPos.dy, 2)) / 4.5).clamp(2.0, 150.0);
+    final distMeters = (math.sqrt(math.pow(targetPos.dx - playerPos.dx, 2) +
+                math.pow(targetPos.dy - playerPos.dy, 2)) /
+            4.5)
+        .clamp(2.0, 150.0);
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -302,13 +267,15 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
           // 2. TOP AI STATUS & ACTIVE CAR CONTROL SELECTOR
           SafeArea(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   // Header Decision Card
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(16),
@@ -325,7 +292,8 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
                       children: [
                         if (Navigator.of(context).canPop()) ...[
                           IconButton(
-                            icon: const Icon(Icons.arrow_back_rounded, color: Color(0xFF0F172A), size: 20),
+                            icon: const Icon(Icons.arrow_back_rounded,
+                                color: Color(0xFF0F172A), size: 20),
                             onPressed: () => Navigator.of(context).pop(),
                             padding: EdgeInsets.zero,
                             constraints: const BoxConstraints(),
@@ -341,7 +309,9 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
                           child: Icon(
                             _isEmergencyBraking
                                 ? Icons.warning_rounded
-                                : (_isDodging ? Icons.swap_horiz_rounded : Icons.verified_user_rounded),
+                                : (_isDodging
+                                    ? Icons.swap_horiz_rounded
+                                    : Icons.verified_user_rounded),
                             color: _aiDecisionColor,
                             size: 20,
                           ),
@@ -356,15 +326,19 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
                                 children: [
                                   Flexible(
                                     child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 6, vertical: 2),
                                       decoration: BoxDecoration(
-                                        color: _aiDecisionColor.withOpacity(0.15),
+                                        color:
+                                            _aiDecisionColor.withOpacity(0.15),
                                         borderRadius: BorderRadius.circular(6),
                                       ),
                                       child: Text(
                                         _isEmergencyBraking
                                             ? 'EMERGENCY'
-                                            : (_isDodging ? 'REACTION' : 'MONITORING'),
+                                            : (_isDodging
+                                                ? 'REACTION'
+                                                : 'MONITORING'),
                                         style: GoogleFonts.outfit(
                                           color: _aiDecisionColor,
                                           fontSize: 9.5,
@@ -415,7 +389,8 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
                           onTap: _showVehiclePickerModal,
                           borderRadius: BorderRadius.circular(8),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 7),
                             decoration: BoxDecoration(
                               color: const Color(0xFFE45D3F),
                               borderRadius: BorderRadius.circular(8),
@@ -423,7 +398,8 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(Icons.add_rounded, size: 14, color: Colors.white),
+                                const Icon(Icons.add_rounded,
+                                    size: 14, color: Colors.white),
                                 const SizedBox(width: 4),
                                 Text(
                                   'Add Node',
@@ -445,7 +421,8 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
 
                   // 🔹 QUICK ATTACK & SCENARIO INJECTOR (Host is 100% Autonomous AI)
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
                       color: const Color(0xFFF8FAFC),
                       borderRadius: BorderRadius.circular(12),
@@ -469,28 +446,33 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
                             label: 'Normal Car',
                             color: const Color(0xFF059669),
                             isSelected: _interactiveCarType == 'civilian',
-                            onTap: () => _selectVehicleType('civilian', 'CIV-102 (Normal)', 60.0),
+                            onTap: () => _selectVehicleType(
+                                'civilian', 'CIV-102 (Normal)', 60.0),
                           ),
                           const SizedBox(width: 6),
                           _buildScenarioChip(
                             label: 'Speed Attack',
                             color: const Color(0xFFDC2626),
-                            isSelected: _interactiveCarType == 'speed_attack' && _interactiveCarSpeed > 100,
-                            onTap: () => _selectVehicleType('speed_attack', 'ATK-707 (Speed Anomaly)', 135.0),
+                            isSelected: _interactiveCarType == 'speed_attack' &&
+                                _interactiveCarSpeed > 100,
+                            onTap: () => _selectVehicleType('speed_attack',
+                                'ATK-707 (Speed Anomaly)', 135.0),
                           ),
                           const SizedBox(width: 6),
                           _buildScenarioChip(
                             label: 'Sudden Brake',
                             color: const Color(0xFFD97706),
                             isSelected: _interactiveCarSpeed < 30,
-                            onTap: () => _selectVehicleType('speed_attack', 'ATK-305 (EventualStop)', 15.0),
+                            onTap: () => _selectVehicleType(
+                                'speed_attack', 'ATK-305 (EventualStop)', 15.0),
                           ),
                           const SizedBox(width: 6),
                           _buildScenarioChip(
                             label: 'Ambulance',
                             color: const Color(0xFF2563EB),
                             isSelected: _interactiveCarType == 'ambulance',
-                            onTap: () => _selectVehicleType('ambulance', 'AMB-911 (Priority Corridor)', 85.0),
+                            onTap: () => _selectVehicleType('ambulance',
+                                'AMB-911 (Priority Corridor)', 85.0),
                           ),
                         ],
                       ),
@@ -527,19 +509,45 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
                 physics: const BouncingScrollPhysics(),
                 child: Row(
                   children: [
-                    _statTile('EGO VEHICLE', 'Autonomous AI', const Color(0xFF7C3AED), Icons.smart_toy_rounded),
+                    _statTile('EGO VEHICLE', 'Autonomous AI',
+                        const Color(0xFF7C3AED), Icons.smart_toy_rounded),
                     const SizedBox(width: 14),
-                    Container(height: 28, width: 1, color: const Color(0xFFE2E8F0)),
+                    Container(
+                        height: 28, width: 1, color: const Color(0xFFE2E8F0)),
                     const SizedBox(width: 14),
-                    _statTile('DISTANCE', '${distMeters.toStringAsFixed(1)} m', distMeters < 12 ? const Color(0xFFDC2626) : const Color(0xFF0284C7), Icons.straighten_rounded),
+                    _statTile(
+                        'DISTANCE',
+                        '${distMeters.toStringAsFixed(1)} m',
+                        distMeters < 12
+                            ? const Color(0xFFDC2626)
+                            : const Color(0xFF0284C7),
+                        Icons.straighten_rounded),
                     const SizedBox(width: 14),
-                    Container(height: 28, width: 1, color: const Color(0xFFE2E8F0)),
+                    Container(
+                        height: 28, width: 1, color: const Color(0xFFE2E8F0)),
                     const SizedBox(width: 14),
-                    _statTile('EVALUATED TRUST', '${_liveTrustScore.toStringAsFixed(0)}%', _liveTrustScore >= 75 ? const Color(0xFF059669) : const Color(0xFFDC2626), Icons.shield_rounded),
+                    _statTile(
+                        'EVALUATED TRUST',
+                        '${_liveTrustScore.toStringAsFixed(0)}%',
+                        _liveTrustScore >= 75
+                            ? const Color(0xFF059669)
+                            : const Color(0xFFDC2626),
+                        Icons.shield_rounded),
                     const SizedBox(width: 14),
-                    Container(height: 28, width: 1, color: const Color(0xFFE2E8F0)),
+                    Container(
+                        height: 28, width: 1, color: const Color(0xFFE2E8F0)),
                     const SizedBox(width: 14),
-                    _statTile('AI REACTION', _isEmergencyBraking ? 'BRAKING' : (_isDodging ? 'DODGING' : 'CRUISING'), _isEmergencyBraking ? const Color(0xFFDC2626) : (_isDodging ? const Color(0xFFEA580C) : const Color(0xFF059669)), Icons.psychology_rounded),
+                    _statTile(
+                        'AI REACTION',
+                        _isEmergencyBraking
+                            ? 'BRAKING'
+                            : (_isDodging ? 'DODGING' : 'CRUISING'),
+                        _isEmergencyBraking
+                            ? const Color(0xFFDC2626)
+                            : (_isDodging
+                                ? const Color(0xFFEA580C)
+                                : const Color(0xFF059669)),
+                        Icons.psychology_rounded),
                   ],
                 ),
               ),
@@ -591,21 +599,6 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
     );
   }
 
-  Widget _dpadBtn(IconData icon, VoidCallback onTap, String tooltip) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        padding: const EdgeInsets.all(7),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF1F5F9),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Icon(icon, size: 20, color: const Color(0xFF334155)),
-      ),
-    );
-  }
-
   Widget _statTile(String label, String value, Color color, IconData icon) {
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -616,11 +609,17 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
           children: [
             Icon(icon, size: 12, color: const Color(0xFF64748B)),
             const SizedBox(width: 4),
-            Text(label, style: GoogleFonts.outfit(color: const Color(0xFF64748B), fontSize: 9.0, fontWeight: FontWeight.bold)),
+            Text(label,
+                style: GoogleFonts.outfit(
+                    color: const Color(0xFF64748B),
+                    fontSize: 9.0,
+                    fontWeight: FontWeight.bold)),
           ],
         ),
         const SizedBox(height: 2),
-        Text(value, style: GoogleFonts.outfit(color: color, fontSize: 11.5, fontWeight: FontWeight.bold)),
+        Text(value,
+            style: GoogleFonts.outfit(
+                color: color, fontSize: 11.5, fontWeight: FontWeight.bold)),
       ],
     );
   }
@@ -644,20 +643,26 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
               children: [
                 Text(
                   'Select Test Vehicle to Challenge Host',
-                  style: GoogleFonts.outfit(fontSize: 16, fontWeight: FontWeight.bold, color: const Color(0xFF0F172A)),
+                  style: GoogleFonts.outfit(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: const Color(0xFF0F172A)),
                 ),
                 Text(
                   'Choose a vehicle to spawn and test Host\'s autonomous dodge reaction.',
-                  style: GoogleFonts.outfit(fontSize: 12, color: const Color(0xFF64748B)),
+                  style: GoogleFonts.outfit(
+                      fontSize: 12, color: const Color(0xFF64748B)),
                 ),
                 const SizedBox(height: 16),
                 _pickerOption(
                   icon: Icons.speed_rounded,
                   color: const Color(0xFFDC2626),
                   title: 'Speed Anomaly Attacker (ATK-707)',
-                  subtitle: 'Velocity: 140 km/h | dv/dt > 8.5 m/s2 | AI Trust: 25% (Untrusted)',
+                  subtitle:
+                      'Velocity: 140 km/h | dv/dt > 8.5 m/s2 | AI Trust: 25% (Untrusted)',
                   onTap: () {
-                    _selectVehicleType('speed_attack', 'ATK-707 (Speed Anomaly)', 140.0);
+                    _selectVehicleType(
+                        'speed_attack', 'ATK-707 (Speed Anomaly)', 140.0);
                     Navigator.pop(ctx);
                   },
                 ),
@@ -665,9 +670,11 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
                   icon: Icons.gps_off_rounded,
                   color: const Color(0xFF991B1B),
                   title: 'Position Spoofing Rogue (GHOST-909)',
-                  subtitle: 'Coordinates jump 65m | GPS Plausibility Failure | AI Trust: 15% (Rogue)',
+                  subtitle:
+                      'Coordinates jump 65m | GPS Plausibility Failure | AI Trust: 15% (Rogue)',
                   onTap: () {
-                    _selectVehicleType('gps_spoof', 'GHOST-909 (GPS Spoof)', 70.0);
+                    _selectVehicleType(
+                        'gps_spoof', 'GHOST-909 (GPS Spoof)', 70.0);
                     Navigator.pop(ctx);
                   },
                 ),
@@ -675,9 +682,11 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
                   icon: Icons.local_hospital_rounded,
                   color: const Color(0xFF0284C7),
                   title: 'Emergency Ambulance (AMB-1122)',
-                  subtitle: 'PKI Signed Siren Beacon | Preemption Active | AI Trust: 99% (Priority)',
+                  subtitle:
+                      'PKI Signed Siren Beacon | Preemption Active | AI Trust: 99% (Priority)',
                   onTap: () {
-                    _selectVehicleType('ambulance', 'AMB-1122 (Ambulance)', 95.0);
+                    _selectVehicleType(
+                        'ambulance', 'AMB-1122 (Ambulance)', 95.0);
                     Navigator.pop(ctx);
                   },
                 ),
@@ -685,7 +694,8 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
                   icon: Icons.check_circle_rounded,
                   color: const Color(0xFF059669),
                   title: 'Cooperative Civilian Vehicle (CIV-204)',
-                  subtitle: 'Normal 10Hz CAMs | Compliant Headway | AI Trust: 94% (Trusted)',
+                  subtitle:
+                      'Normal 10Hz CAMs | Compliant Headway | AI Trust: 94% (Trusted)',
                   onTap: () {
                     _selectVehicleType('civilian', 'CIV-204 (Civilian)', 55.0);
                     Navigator.pop(ctx);
@@ -714,9 +724,13 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
         backgroundColor: color.withOpacity(0.12),
         child: Icon(icon, color: color, size: 18),
       ),
-      title: Text(title, style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 13)),
-      subtitle: Text(subtitle, style: GoogleFonts.outfit(fontSize: 11, color: const Color(0xFF64748B))),
-      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: Color(0xFF94A3B8)),
+      title: Text(title,
+          style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 13)),
+      subtitle: Text(subtitle,
+          style:
+              GoogleFonts.outfit(fontSize: 11, color: const Color(0xFF64748B))),
+      trailing: const Icon(Icons.arrow_forward_ios_rounded,
+          size: 14, color: Color(0xFF94A3B8)),
       onTap: onTap,
     );
   }
@@ -761,23 +775,33 @@ class _VanetInteractivePainter extends CustomPainter {
     final cx = size.width * 0.5;
 
     // 1. Terrain Grass Lawn
-    canvas.drawRect(Rect.fromLTWH(0, 0, size.width, size.height), Paint()..color = const Color(0xFFF0FDF4));
+    canvas.drawRect(Rect.fromLTWH(0, 0, size.width, size.height),
+        Paint()..color = const Color(0xFFF0FDF4));
 
     // 2. 3-Lane Smart Highway (Dynamic Width for Responsive Mobile Screens)
     final double roadWidth = math.min(size.width * 0.90, 340.0);
     final double laneWidth = roadWidth / 3.0;
-    final roadRect = Rect.fromCenter(center: Offset(cx, size.height * 0.5), width: roadWidth, height: size.height);
+    final roadRect = Rect.fromCenter(
+        center: Offset(cx, size.height * 0.5),
+        width: roadWidth,
+        height: size.height);
     canvas.drawRect(roadRect, Paint()..color = const Color(0xFF334155));
 
     // Curbs
-    final curbPaint = Paint()..color = const Color(0xFFCBD5E1)..strokeWidth = 4.0;
-    canvas.drawLine(Offset(cx - roadWidth * 0.5, 0), Offset(cx - roadWidth * 0.5, size.height), curbPaint);
-    canvas.drawLine(Offset(cx + roadWidth * 0.5, 0), Offset(cx + roadWidth * 0.5, size.height), curbPaint);
+    final curbPaint = Paint()
+      ..color = const Color(0xFFCBD5E1)
+      ..strokeWidth = 4.0;
+    canvas.drawLine(Offset(cx - roadWidth * 0.5, 0),
+        Offset(cx - roadWidth * 0.5, size.height), curbPaint);
+    canvas.drawLine(Offset(cx + roadWidth * 0.5, 0),
+        Offset(cx + roadWidth * 0.5, size.height), curbPaint);
 
     // 3. Moving Lane Dashed Dividers
     final animSpeed = isBraking ? 0.0 : (trainedCarSpeed / 60.0);
-    _drawMovingDashedLine(canvas, cx - laneWidth * 0.5, size.height, (cycle * animSpeed) % 1.0);
-    _drawMovingDashedLine(canvas, cx + laneWidth * 0.5, size.height, (cycle * animSpeed) % 1.0);
+    _drawMovingDashedLine(
+        canvas, cx - laneWidth * 0.5, size.height, (cycle * animSpeed) % 1.0);
+    _drawMovingDashedLine(
+        canvas, cx + laneWidth * 0.5, size.height, (cycle * animSpeed) % 1.0);
 
     // 4. Directional Road Markings
     _drawDirectionalArrows(canvas, cx, size.height, (cycle * animSpeed) % 1.0);
@@ -828,7 +852,8 @@ class _VanetInteractivePainter extends CustomPainter {
   }
 
   // --- Dynamic AI Perception Scanner ---
-  void _drawAiPerceptionScanner(Canvas canvas, Offset host, Offset target, double anim) {
+  void _drawAiPerceptionScanner(
+      Canvas canvas, Offset host, Offset target, double anim) {
     final radarPaint = Paint()
       ..color = const Color(0xFF7C3AED).withOpacity(0.08)
       ..style = PaintingStyle.fill;
@@ -837,7 +862,9 @@ class _VanetInteractivePainter extends CustomPainter {
 
     final pulseRadius = 60.0 + (anim * 100.0);
     final wavePaint = Paint()
-      ..color = (testCarTrust < 40 ? const Color(0xFFDC2626) : const Color(0xFF7C3AED))
+      ..color = (testCarTrust < 40
+              ? const Color(0xFFDC2626)
+              : const Color(0xFF7C3AED))
           .withOpacity(((1.0 - anim) * 0.45).clamp(0.0, 1.0))
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.0;
@@ -845,8 +872,11 @@ class _VanetInteractivePainter extends CustomPainter {
   }
 
   // --- Target Telemetry Vector Line ---
-  void _drawTargetVectorLine(Canvas canvas, Offset host, Offset target, double trust) {
-    final color = trust >= 75 ? const Color(0xFF059669) : (trust >= 40 ? const Color(0xFFEA580C) : const Color(0xFFDC2626));
+  void _drawTargetVectorLine(
+      Canvas canvas, Offset host, Offset target, double trust) {
+    final color = trust >= 75
+        ? const Color(0xFF059669)
+        : (trust >= 40 ? const Color(0xFFEA580C) : const Color(0xFFDC2626));
     final linePaint = Paint()
       ..color = color.withOpacity(0.6)
       ..strokeWidth = 1.5
@@ -854,19 +884,26 @@ class _VanetInteractivePainter extends CustomPainter {
 
     canvas.drawLine(host, target, linePaint);
 
-    final mid = Offset((host.dx + target.dx) * 0.5, (host.dy + target.dy) * 0.5);
-    final distMeters = (math.sqrt(math.pow(target.dx - host.dx, 2) + math.pow(target.dy - host.dy, 2)) / 4.5).clamp(2.0, 150.0);
+    final mid =
+        Offset((host.dx + target.dx) * 0.5, (host.dy + target.dy) * 0.5);
+    final distMeters = (math.sqrt(math.pow(target.dx - host.dx, 2) +
+                math.pow(target.dy - host.dy, 2)) /
+            4.5)
+        .clamp(2.0, 150.0);
 
     final tp = TextPainter(
       text: TextSpan(
         text: '${distMeters.toStringAsFixed(1)}m',
-        style: GoogleFonts.outfit(color: color, fontSize: 10, fontWeight: FontWeight.bold),
+        style: GoogleFonts.outfit(
+            color: color, fontSize: 10, fontWeight: FontWeight.bold),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
 
-    final bgRect = Rect.fromCenter(center: mid, width: tp.width + 12, height: tp.height + 6);
-    canvas.drawRRect(RRect.fromRectAndRadius(bgRect, const Radius.circular(4)), Paint()..color = Colors.white);
+    final bgRect = Rect.fromCenter(
+        center: mid, width: tp.width + 12, height: tp.height + 6);
+    canvas.drawRRect(RRect.fromRectAndRadius(bgRect, const Radius.circular(4)),
+        Paint()..color = Colors.white);
     tp.paint(canvas, mid.translate(-tp.width * 0.5, -tp.height * 0.5));
   }
 
@@ -900,7 +937,8 @@ class _VanetInteractivePainter extends CustomPainter {
 
     // Drop Shadow
     canvas.drawOval(
-      Rect.fromCenter(center: pos.translate(0, 5), width: w * 1.25, height: h * 0.95),
+      Rect.fromCenter(
+          center: pos.translate(0, 5), width: w * 1.25, height: h * 0.95),
       Paint()..color = Colors.black26,
     );
 
@@ -926,19 +964,24 @@ class _VanetInteractivePainter extends CustomPainter {
     canvas.drawRRect(roofRRect, Paint()..color = roofColor);
 
     // V2X Shark Antenna
-    canvas.drawCircle(Offset(pos.dx, pos.dy + 8), 3.0, Paint()..color = Colors.white);
+    canvas.drawCircle(
+        Offset(pos.dx, pos.dy + 8), 3.0, Paint()..color = Colors.white);
 
     // Headlights
-    canvas.drawCircle(Offset(pos.dx - 13, pos.dy - (h * 0.42)), 3.5, Paint()..color = const Color(0xFFFEF08A));
-    canvas.drawCircle(Offset(pos.dx + 13, pos.dy - (h * 0.42)), 3.5, Paint()..color = const Color(0xFFFEF08A));
+    canvas.drawCircle(Offset(pos.dx - 13, pos.dy - (h * 0.42)), 3.5,
+        Paint()..color = const Color(0xFFFEF08A));
+    canvas.drawCircle(Offset(pos.dx + 13, pos.dy - (h * 0.42)), 3.5,
+        Paint()..color = const Color(0xFFFEF08A));
 
     // Emergency Brake Lights
     if (isBraking) {
       final brakePaint = Paint()
         ..color = const Color(0xFFFF0000)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
-      canvas.drawCircle(Offset(pos.dx - 14, pos.dy + (h * 0.42)), 6.0, brakePaint);
-      canvas.drawCircle(Offset(pos.dx + 14, pos.dy + (h * 0.42)), 6.0, brakePaint);
+      canvas.drawCircle(
+          Offset(pos.dx - 14, pos.dy + (h * 0.42)), 6.0, brakePaint);
+      canvas.drawCircle(
+          Offset(pos.dx + 14, pos.dy + (h * 0.42)), 6.0, brakePaint);
     }
 
     // Turn Signal Indicators during Dodge
@@ -972,7 +1015,9 @@ class _VanetInteractivePainter extends CustomPainter {
 
     final color = trustScore >= 75
         ? const Color(0xFF059669)
-        : (trustScore >= 40 ? const Color(0xFFD97706) : const Color(0xFFDC2626));
+        : (trustScore >= 40
+            ? const Color(0xFFD97706)
+            : const Color(0xFFDC2626));
 
     // Selection / Dragging Halo Ring
     if (isSelected || isBeingDragged) {
@@ -988,7 +1033,8 @@ class _VanetInteractivePainter extends CustomPainter {
 
     // Drop Shadow
     canvas.drawOval(
-      Rect.fromCenter(center: pos.translate(0, 5), width: w * 1.25, height: h * 0.95),
+      Rect.fromCenter(
+          center: pos.translate(0, 5), width: w * 1.25, height: h * 0.95),
       Paint()..color = Colors.black26,
     );
 
@@ -1007,11 +1053,14 @@ class _VanetInteractivePainter extends CustomPainter {
     canvas.drawRRect(roofRRect, Paint()..color = Colors.black87);
 
     // Tail / Head lights
-    canvas.drawCircle(Offset(pos.dx - 13, pos.dy - (h * 0.42)), 3.5, Paint()..color = const Color(0xFFFEF08A));
-    canvas.drawCircle(Offset(pos.dx + 13, pos.dy - (h * 0.42)), 3.5, Paint()..color = const Color(0xFFFEF08A));
+    canvas.drawCircle(Offset(pos.dx - 13, pos.dy - (h * 0.42)), 3.5,
+        Paint()..color = const Color(0xFFFEF08A));
+    canvas.drawCircle(Offset(pos.dx + 13, pos.dy - (h * 0.42)), 3.5,
+        Paint()..color = const Color(0xFFFEF08A));
 
     // Floating Badge
-    _drawBadge(canvas, pos.translate(0, -h * 0.68), '$label (${trustScore.toStringAsFixed(0)}%)', color);
+    _drawBadge(canvas, pos.translate(0, -h * 0.68),
+        '$label (${trustScore.toStringAsFixed(0)}%)', color);
   }
 
   // --- Ambulance Painter ---
@@ -1027,7 +1076,8 @@ class _VanetInteractivePainter extends CustomPainter {
 
     // Drop Shadow
     canvas.drawOval(
-      Rect.fromCenter(center: pos.translate(0, 6), width: w * 1.25, height: h * 0.95),
+      Rect.fromCenter(
+          center: pos.translate(0, 6), width: w * 1.25, height: h * 0.95),
       Paint()..color = Colors.black38,
     );
 
@@ -1037,12 +1087,19 @@ class _VanetInteractivePainter extends CustomPainter {
       const Radius.circular(8),
     );
     canvas.drawRRect(bodyRRect, Paint()..color = Colors.white);
-    canvas.drawRRect(bodyRRect, Paint()..color = const Color(0xFFDC2626)..style = PaintingStyle.stroke..strokeWidth = 2.0);
+    canvas.drawRRect(
+        bodyRRect,
+        Paint()
+          ..color = const Color(0xFFDC2626)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0);
 
     // Red Cross
     final crossPaint = Paint()..color = const Color(0xFFDC2626);
-    canvas.drawRect(Rect.fromCenter(center: pos, width: 7, height: 24), crossPaint);
-    canvas.drawRect(Rect.fromCenter(center: pos, width: 24, height: 7), crossPaint);
+    canvas.drawRect(
+        Rect.fromCenter(center: pos, width: 7, height: 24), crossPaint);
+    canvas.drawRect(
+        Rect.fromCenter(center: pos, width: 24, height: 7), crossPaint);
 
     // Siren
     canvas.drawCircle(
@@ -1053,7 +1110,8 @@ class _VanetInteractivePainter extends CustomPainter {
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
     );
 
-    _drawBadge(canvas, pos.translate(0, -h * 0.68), label, const Color(0xFFDC2626));
+    _drawBadge(
+        canvas, pos.translate(0, -h * 0.68), label, const Color(0xFFDC2626));
   }
 
   // --- Badge Helper ---
@@ -1061,13 +1119,17 @@ class _VanetInteractivePainter extends CustomPainter {
     final tp = TextPainter(
       text: TextSpan(
         text: text,
-        style: GoogleFonts.outfit(color: color, fontSize: 10.0, fontWeight: FontWeight.bold),
+        style: GoogleFonts.outfit(
+            color: color, fontSize: 10.0, fontWeight: FontWeight.bold),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
 
-    final pillRect = Rect.fromCenter(center: center, width: tp.width + 16, height: tp.height + 7);
-    canvas.drawRRect(RRect.fromRectAndRadius(pillRect, const Radius.circular(6)), Paint()..color = Colors.white);
+    final pillRect = Rect.fromCenter(
+        center: center, width: tp.width + 16, height: tp.height + 7);
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(pillRect, const Radius.circular(6)),
+        Paint()..color = Colors.white);
     canvas.drawRRect(
       RRect.fromRectAndRadius(pillRect, const Radius.circular(6)),
       Paint()
@@ -1079,8 +1141,11 @@ class _VanetInteractivePainter extends CustomPainter {
     tp.paint(canvas, center.translate(-tp.width * 0.5, -tp.height * 0.5));
   }
 
-  void _drawMovingDashedLine(Canvas canvas, double x, double height, double anim) {
-    final dashPaint = Paint()..color = Colors.white..strokeWidth = 2.5;
+  void _drawMovingDashedLine(
+      Canvas canvas, double x, double height, double anim) {
+    final dashPaint = Paint()
+      ..color = Colors.white
+      ..strokeWidth = 2.5;
     const double dashLen = 24.0;
     const double gap = 20.0;
     final double offset = (anim * 220.0) % (dashLen + gap);
@@ -1090,8 +1155,11 @@ class _VanetInteractivePainter extends CustomPainter {
     }
   }
 
-  void _drawDirectionalArrows(Canvas canvas, double cx, double height, double anim) {
-    final arrowPaint = Paint()..color = Colors.white24..strokeWidth = 2.0;
+  void _drawDirectionalArrows(
+      Canvas canvas, double cx, double height, double anim) {
+    final arrowPaint = Paint()
+      ..color = Colors.white24
+      ..strokeWidth = 2.0;
 
     for (double y = 80; y < height; y += 220) {
       final p = Path();

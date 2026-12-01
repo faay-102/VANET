@@ -6,8 +6,6 @@ import 'package:vanet_mobile/core/theme/theme.dart';
 import 'package:vanet_mobile/features/shared/authentication/presentation/auth_provider.dart';
 import 'package:vanet_mobile/features/driver/presentation/driver_provider.dart';
 
-import 'package:vanet_mobile/core/utils/responsive.dart';
-
 class DriverNavigationShell extends ConsumerWidget {
   final StatefulNavigationShell navigationShell;
   final String? currentPath;
@@ -41,7 +39,8 @@ class DriverNavigationShell extends ConsumerWidget {
           ),
           child: Row(
             children: [
-              const Icon(Icons.verified_user_rounded, size: 14, color: AppTheme.safe),
+              const Icon(Icons.verified_user_rounded,
+                  size: 14, color: AppTheme.safe),
               const SizedBox(width: 4),
               Text(
                 '${(driverState.trustScore * 100).toInt()}%',
@@ -55,7 +54,8 @@ class DriverNavigationShell extends ConsumerWidget {
           ),
         ),
         IconButton(
-          icon: const Icon(Icons.alt_route_rounded, color: AppTheme.textPrimary, size: 20),
+          icon: const Icon(Icons.alt_route_rounded,
+              color: AppTheme.textPrimary, size: 20),
           tooltip: 'Safe Route Detours',
           onPressed: () => context.push('/driver/safe-route'),
         ),
@@ -74,7 +74,8 @@ class DriverNavigationShell extends ConsumerWidget {
               width: 250,
               decoration: const BoxDecoration(
                 color: Colors.white,
-                border: Border(right: BorderSide(color: Color(0xFFE2E8F0), width: 1.0)),
+                border: Border(
+                    right: BorderSide(color: Color(0xFFE2E8F0), width: 1.0)),
               ),
               child: SafeArea(
                 child: Column(
@@ -82,16 +83,19 @@ class DriverNavigationShell extends ConsumerWidget {
                   children: [
                     // Brand Header
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 18, vertical: 18),
                       child: Row(
                         children: [
                           Container(
                             padding: const EdgeInsets.all(8),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFE45D3F).withValues(alpha: 0.12),
+                              color: const Color(0xFFE45D3F)
+                                  .withValues(alpha: 0.12),
                               borderRadius: BorderRadius.circular(10),
                             ),
-                            child: const Icon(Icons.shield_rounded, color: Color(0xFFE45D3F), size: 24),
+                            child: const Icon(Icons.shield_rounded,
+                                color: Color(0xFFE45D3F), size: 24),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -125,7 +129,8 @@ class DriverNavigationShell extends ConsumerWidget {
 
                     // Sidebar Section Title
                     Padding(
-                      padding: const EdgeInsets.only(left: 18, top: 16, bottom: 8),
+                      padding:
+                          const EdgeInsets.only(left: 18, top: 16, bottom: 8),
                       child: Text(
                         'MENU',
                         style: GoogleFonts.outfit(
@@ -148,7 +153,9 @@ class DriverNavigationShell extends ConsumerWidget {
                             title: 'Dashboard',
                             isActive: currentLoc == '/dashboard',
                             onTap: () {
-                              ref.read(authProvider.notifier).login('admin@vanet.com', 'admin123', role: 'Admin');
+                              ref.read(authProvider.notifier).login(
+                                  'admin@vanet.com', 'admin123',
+                                  role: 'Admin');
                               context.go('/dashboard');
                             },
                           ),
@@ -166,7 +173,8 @@ class DriverNavigationShell extends ConsumerWidget {
                             icon: Icons.psychology_outlined,
                             title: 'Explainable AI',
                             isActive: currentLoc.contains('explanation'),
-                            onTap: () => context.push('/vehicles/V1023/explanation'),
+                            onTap: () =>
+                                context.push('/vehicles/V1023/explanation'),
                           ),
                           const SizedBox(height: 4),
                           _buildDriverSidebarTile(
@@ -189,7 +197,8 @@ class DriverNavigationShell extends ConsumerWidget {
                             context: context,
                             icon: Icons.directions_car_outlined,
                             title: 'Highway Simulator',
-                            isActive: currentLoc == '/simulation' || currentLoc == '/driver/map',
+                            isActive: currentLoc == '/simulation' ||
+                                currentLoc == '/driver/map',
                             onTap: () => context.go('/simulation'),
                           ),
                           const SizedBox(height: 4),
@@ -216,7 +225,8 @@ class DriverNavigationShell extends ConsumerWidget {
                     Padding(
                       padding: const EdgeInsets.all(16.0),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 8),
                         decoration: BoxDecoration(
                           color: const Color(0xFFF8FAFC),
                           borderRadius: BorderRadius.circular(10),
@@ -224,7 +234,8 @@ class DriverNavigationShell extends ConsumerWidget {
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.circle, size: 8, color: Color(0xFF10B981)),
+                            const Icon(Icons.circle,
+                                size: 8, color: Color(0xFF10B981)),
                             const SizedBox(width: 8),
                             Text(
                               'OBU System Active',
@@ -269,7 +280,8 @@ class DriverNavigationShell extends ConsumerWidget {
           backgroundColor: AppTheme.surface,
           selectedItemColor: AppTheme.primary,
           unselectedItemColor: AppTheme.textSecondary,
-          selectedLabelStyle: GoogleFonts.outfit(fontSize: 11, fontWeight: FontWeight.bold),
+          selectedLabelStyle:
+              GoogleFonts.outfit(fontSize: 11, fontWeight: FontWeight.bold),
           unselectedLabelStyle: GoogleFonts.outfit(fontSize: 11),
           elevation: 0,
           items: const [
@@ -310,7 +322,8 @@ class DriverNavigationShell extends ConsumerWidget {
     }
   }
 
-  Widget _buildDriverDrawer(BuildContext context, WidgetRef ref, DriverState state) {
+  Widget _buildDriverDrawer(
+      BuildContext context, WidgetRef ref, DriverState state) {
     return Drawer(
       backgroundColor: AppTheme.surface,
       child: SafeArea(
@@ -327,7 +340,8 @@ class DriverNavigationShell extends ConsumerWidget {
                   CircleAvatar(
                     radius: 26,
                     backgroundColor: AppTheme.primary,
-                    child: const Icon(Icons.person_rounded, color: Colors.white, size: 28),
+                    child: const Icon(Icons.person_rounded,
+                        color: Colors.white, size: 28),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
@@ -336,15 +350,18 @@ class DriverNavigationShell extends ConsumerWidget {
                       children: [
                         Text(
                           state.vehicleId,
-                          style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 16),
+                          style: GoogleFonts.outfit(
+                              fontWeight: FontWeight.bold, fontSize: 16),
                         ),
                         Text(
                           state.licensePlate,
-                          style: GoogleFonts.outfit(color: AppTheme.textSecondary, fontSize: 12),
+                          style: GoogleFonts.outfit(
+                              color: AppTheme.textSecondary, fontSize: 12),
                         ),
                         const SizedBox(height: 4),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
                             color: AppTheme.safe,
                             borderRadius: BorderRadius.circular(4),
@@ -414,15 +431,22 @@ class DriverNavigationShell extends ConsumerWidget {
                   const Divider(height: 24),
                   // Switch to Admin mode for testing / demo convenience
                   ListTile(
-                    leading: const Icon(Icons.admin_panel_settings_outlined, color: AppTheme.primary),
+                    leading: const Icon(Icons.admin_panel_settings_outlined,
+                        color: AppTheme.primary),
                     title: Text(
                       'Switch to Admin Mode',
-                      style: GoogleFonts.outfit(fontWeight: FontWeight.w600, fontSize: 13.5, color: AppTheme.primary),
+                      style: GoogleFonts.outfit(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13.5,
+                          color: AppTheme.primary),
                     ),
-                    subtitle: Text('Demo switch to Central Security App', style: GoogleFonts.outfit(fontSize: 11)),
+                    subtitle: Text('Demo switch to Central Security App',
+                        style: GoogleFonts.outfit(fontSize: 11)),
                     onTap: () {
                       Navigator.pop(context);
-                      ref.read(authProvider.notifier).login('admin@vanet.com', 'admin123', role: 'Admin');
+                      ref
+                          .read(authProvider.notifier)
+                          .login('admin@vanet.com', 'admin123', role: 'Admin');
                       context.go('/dashboard');
                     },
                   ),
@@ -435,10 +459,12 @@ class DriverNavigationShell extends ConsumerWidget {
                 border: Border(top: BorderSide(color: AppTheme.border)),
               ),
               child: ListTile(
-                leading: const Icon(Icons.logout_rounded, color: AppTheme.error),
+                leading:
+                    const Icon(Icons.logout_rounded, color: AppTheme.error),
                 title: Text(
                   'Logout',
-                  style: GoogleFonts.outfit(color: AppTheme.error, fontWeight: FontWeight.bold),
+                  style: GoogleFonts.outfit(
+                      color: AppTheme.error, fontWeight: FontWeight.bold),
                 ),
                 onTap: () {
                   ref.read(authProvider.notifier).logout();
@@ -469,7 +495,8 @@ class DriverNavigationShell extends ConsumerWidget {
         subtitle,
         style: GoogleFonts.outfit(fontSize: 11, color: AppTheme.textSecondary),
       ),
-      trailing: const Icon(Icons.chevron_right_rounded, size: 18, color: AppTheme.textSecondary),
+      trailing: const Icon(Icons.chevron_right_rounded,
+          size: 18, color: AppTheme.textSecondary),
       onTap: () {
         Navigator.pop(context);
         context.push(route);
@@ -491,10 +518,14 @@ class DriverNavigationShell extends ConsumerWidget {
         duration: const Duration(milliseconds: 150),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
-          color: isActive ? const Color(0xFFE45D3F).withValues(alpha: 0.12) : Colors.transparent,
+          color: isActive
+              ? const Color(0xFFE45D3F).withValues(alpha: 0.12)
+              : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: isActive ? const Color(0xFFE45D3F).withValues(alpha: 0.25) : Colors.transparent,
+            color: isActive
+                ? const Color(0xFFE45D3F).withValues(alpha: 0.25)
+                : Colors.transparent,
             width: 1,
           ),
         ),
@@ -503,7 +534,8 @@ class DriverNavigationShell extends ConsumerWidget {
             Icon(
               icon,
               size: 20,
-              color: isActive ? const Color(0xFFE45D3F) : const Color(0xFF64748B),
+              color:
+                  isActive ? const Color(0xFFE45D3F) : const Color(0xFF64748B),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -514,7 +546,9 @@ class DriverNavigationShell extends ConsumerWidget {
                 style: GoogleFonts.outfit(
                   fontSize: 12.5,
                   fontWeight: isActive ? FontWeight.bold : FontWeight.w500,
-                  color: isActive ? const Color(0xFFE45D3F) : const Color(0xFF334155),
+                  color: isActive
+                      ? const Color(0xFFE45D3F)
+                      : const Color(0xFF334155),
                 ),
               ),
             ),
