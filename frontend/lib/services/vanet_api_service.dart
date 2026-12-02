@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:vanet_mobile/core/constants/api_endpoints.dart';
@@ -13,10 +12,15 @@ class VanetApiService {
 
   VanetApiService({http.Client? client}) : client = client ?? http.Client();
 
-  /// Automatically resolves correct host for Web, Desktop (localhost) vs Android Emulator (10.0.2.2)
+  /// Resolves the FastAPI backend URL safely across Desktop, Web, and physical Android phones.
+  /// - Supports `--dart-define=API_BASE_URL=http://<PC_LAN_IP>:8000/api/v1` (Wi-Fi) or
+  ///   `--dart-define=API_BASE_URL=http://10.0.2.2:8000/api/v1` (Android Emulator).
+  /// - Defaults to `http://127.0.0.1:8000/api/v1`, which works directly on USB physical Android
+  ///   devices via `adb reverse tcp:8000 tcp:8000` and avoids 5-second black-hole timeouts to
+  ///   emulator-only `10.0.2.2` on real phones.
   String get baseUrl {
-    if (!kIsWeb && Platform.isAndroid) {
-      return "http://10.0.2.2:8000/api/v1";
+    if (ApiEndpoints.envBaseUrl.isNotEmpty) {
+      return ApiEndpoints.envBaseUrl;
     }
     return ApiEndpoints.baseUrl;
   }
@@ -91,14 +95,16 @@ class VanetApiService {
     }
   }
 
-  /// 3. Run Live Machine Learning Telemetry Classification (XGBoost)
+  /// 3. Run Live Machine Learning Telemetry Classification (XGBoost + TreeSHAP + LIME)
   Future<Map<String, dynamic>> analyzePrediction({
     required String vehicleId,
+    String licensePlate = '',
     required Map<String, dynamic> features,
   }) async {
     try {
       final payload = jsonEncode({
         "vehicle_id": vehicleId,
+        "license_plate": licensePlate,
         "features": features,
       });
 
@@ -108,19 +114,71 @@ class VanetApiService {
             headers: {'Content-Type': 'application/json'},
             body: payload,
           )
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 20));
 
       if (response.statusCode == 200) {
         return jsonDecode(response.body) as Map<String, dynamic>;
       }
-      return {'error': 'Failed with status ${response.statusCode}'};
+      return {'error': 'Failed with status ${response.statusCode}: ${response.body}'};
     } catch (e) {
       debugPrint('VanetApiService.analyzePrediction error: $e');
       return {'error': e.toString()};
     }
   }
 
-  /// 4. Fetch Live TreeSHAP Feature Attributions and Explanation
+  /// 3b. Inspect Loaded ML Model Artifact, Feature Order & Verified Evaluation Status
+  Future<Map<String, dynamic>> getModelInfo() async {
+    try {
+      final response = await client
+          .get(Uri.parse('$baseUrl${ApiEndpoints.modelInfo}'))
+          .timeout(const Duration(seconds: 5));
+
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      return {};
+    } catch (e) {
+      debugPrint('VanetApiService.getModelInfo error: $e');
+      return {};
+    }
+  }
+
+  /// 3c. Fetch Historical ML Predictions (optionally filtered by vehicleId)
+  Future<List<Map<String, dynamic>>> getPredictionHistory({
+    String? vehicleId,
+    int limit = 40,
+  }) async {
+    try {
+      final query = vehicleId != null && vehicleId.isNotEmpty
+          ? '?vehicle_id=${Uri.encodeQueryComponent(vehicleId)}&limit=$limit'
+          : '?limit=$limit';
+      final response = await client
+          .get(Uri.parse('$baseUrl${ApiEndpoints.predictionHistory}$query'))
+          .timeout(const Duration(seconds: 5));
+
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is List) {
+          return decoded
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
+        if (decoded is Map && decoded['items'] is List) {
+          return (decoded['items'] as List)
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
+      }
+      return [];
+    } catch (e) {
+      debugPrint('VanetApiService.getPredictionHistory error: $e');
+      return [];
+    }
+  }
+
+  /// 4. Fetch Live TreeSHAP & LIME Feature Attributions and Explanation
   Future<ExplanationModel?> getExplanation(String predictionId) async {
     try {
       final response = await client
@@ -139,7 +197,44 @@ class VanetApiService {
     }
   }
 
-  /// 5. Fetch Dynamic Trust Score and Historical Penalty Records
+  /// 4b. Fetch Historical XAI Explanations (optionally filtered by vehicleId)
+  Future<List<ExplanationModel>> getExplanationHistory({
+    String? vehicleId,
+    int limit = 40,
+  }) async {
+    try {
+      final query = vehicleId != null && vehicleId.isNotEmpty
+          ? '?vehicle_id=${Uri.encodeQueryComponent(vehicleId)}&limit=$limit'
+          : '?limit=$limit';
+      final response = await client
+          .get(Uri.parse('$baseUrl${ApiEndpoints.xaiHistory}$query'))
+          .timeout(const Duration(seconds: 5));
+
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is List) {
+          return decoded
+              .whereType<Map>()
+              .map((e) =>
+                  ExplanationModel.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+        }
+        if (decoded is Map && decoded['items'] is List) {
+          return (decoded['items'] as List)
+              .whereType<Map>()
+              .map((e) =>
+                  ExplanationModel.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+        }
+      }
+      return [];
+    } catch (e) {
+      debugPrint('VanetApiService.getExplanationHistory error: $e');
+      return [];
+    }
+  }
+
+  /// 5. Fetch Dynamic Trust Score, Weighted Factors & Auditable History
   Future<TrustModel?> getTrustScore(String vehicleId) async {
     try {
       final response = await client
@@ -157,12 +252,75 @@ class VanetApiService {
     }
   }
 
-  /// 6. Request Live Detour Path via Dijkstra/A* Routing Solver
+  /// 5b. Fetch All Vehicle Trust Rankings with 4-Factor Breakdown
+  Future<List<TrustModel>> getTrustRanking() async {
+    try {
+      final response = await client
+          .get(Uri.parse('$baseUrl${ApiEndpoints.trustRanking}'))
+          .timeout(const Duration(seconds: 5));
+
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is List) {
+          return decoded
+              .whereType<Map>()
+              .map((e) => TrustModel.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+        }
+      }
+      return [];
+    } catch (e) {
+      debugPrint('VanetApiService.getTrustRanking error: $e');
+      return [];
+    }
+  }
+
+  /// 5c. Fetch Configurable Trust Scoring Weights & Decay Rules
+  Future<Map<String, dynamic>> getTrustConfig() async {
+    try {
+      final response = await client
+          .get(Uri.parse('$baseUrl${ApiEndpoints.trustConfig}'))
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      return {};
+    } catch (e) {
+      debugPrint('VanetApiService.getTrustConfig error: $e');
+      return {};
+    }
+  }
+
+  /// 5d. Update Configurable Trust Scoring Weights & Rules
+  Future<Map<String, dynamic>> updateTrustConfig(
+      Map<String, dynamic> config) async {
+    try {
+      final response = await client
+          .put(
+            Uri.parse('$baseUrl${ApiEndpoints.trustConfig}'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode(config),
+          )
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      return {'error': 'Status ${response.statusCode}: ${response.body}'};
+    } catch (e) {
+      debugPrint('VanetApiService.updateTrustConfig error: $e');
+      return {'error': e.toString()};
+    }
+  }
+
+  /// 6. Request Live Sahiwal Detour Path via Dijkstra or A* Routing Solver
   Future<RouteModel?> getRecommendedRoute({
     String vehicleId = 'AMB_404',
     String source = 'A',
     String destination = 'F',
     String vehicleType = 'Ambulance',
+    String algorithm = 'astar',
+    List<String> blockedRoads = const [],
+    Map<String, double> congestionOverrides = const {},
   }) async {
     try {
       final payload = jsonEncode({
@@ -171,6 +329,9 @@ class VanetApiService {
         "destination": destination,
         "vehicle_type": vehicleType,
         "traffic_condition": "Medium",
+        "algorithm": algorithm,
+        "blocked_roads": blockedRoads,
+        "congestion_overrides": congestionOverrides,
       });
 
       final response = await client
@@ -192,8 +353,22 @@ class VanetApiService {
     }
   }
 
-  /// 7. Verify Emergency Vehicle Authorization Token
+  /// 7. Verify Emergency Vehicle Authorization Token (HMAC-SHA256)
   Future<bool> verifyEmergency({
+    required String vehicleId,
+    required String authorizationId,
+    required String emergencyType,
+  }) async {
+    final details = await verifyEmergencyDetailed(
+      vehicleId: vehicleId,
+      authorizationId: authorizationId,
+      emergencyType: emergencyType,
+    );
+    return details['is_authenticated'] == true;
+  }
+
+  /// 7b. Detailed Cryptographic Emergency Verification returning status & reason
+  Future<Map<String, dynamic>> verifyEmergencyDetailed({
     required String vehicleId,
     required String authorizationId,
     required String emergencyType,
@@ -215,13 +390,239 @@ class VanetApiService {
           .timeout(const Duration(seconds: 5));
 
       if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        return data['is_authenticated'] == true;
+        return jsonDecode(response.body) as Map<String, dynamic>;
       }
-      return false;
+      return {
+        'is_authenticated': false,
+        'reason': 'Backend returned status ${response.statusCode}',
+      };
     } catch (e) {
-      debugPrint('VanetApiService.verifyEmergency error: $e');
-      return false;
+      debugPrint('VanetApiService.verifyEmergencyDetailed error: $e');
+      return {'is_authenticated': false, 'error': e.toString()};
     }
+  }
+
+  /// 7c. Issue HMAC-SHA256 Signed Emergency Token for Registered Active Unit
+  Future<Map<String, dynamic>> issueEmergencyToken({
+    required String vehicleId,
+    required String emergencyType,
+    int ttlSeconds = 3600,
+  }) async {
+    try {
+      final response = await client
+          .post(
+            Uri.parse('$baseUrl/emergency/issue-token'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'vehicle_id': vehicleId,
+              'emergency_type': emergencyType,
+              'ttl_seconds': ttlSeconds,
+            }),
+          )
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      return {'error': 'Status ${response.statusCode}: ${response.body}'};
+    } catch (e) {
+      debugPrint('VanetApiService.issueEmergencyToken error: $e');
+      return {'error': e.toString()};
+    }
+  }
+
+  /// 7d. Fetch Active Registered Emergency Vehicles from Backend
+  Future<List<Map<String, dynamic>>> getEmergencyVehicles() async {
+    try {
+      final response = await client
+          .get(Uri.parse('$baseUrl/emergency/vehicles'))
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is List) {
+          return decoded
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
+      }
+      return [];
+    } catch (e) {
+      debugPrint('VanetApiService.getEmergencyVehicles error: $e');
+      return [];
+    }
+  }
+
+  /// 7e. Fetch Aggregated Security Report from Backend
+  Future<Map<String, dynamic>> getSecurityReport() async {
+    try {
+      final response = await client
+          .get(Uri.parse('$baseUrl${ApiEndpoints.reports}/security'))
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      return {};
+    } catch (e) {
+      debugPrint('VanetApiService.getSecurityReport error: $e');
+      return {};
+    }
+  }
+
+  /// 8. Log V2V Broadcast Exchange (<= 50m Haversine radius) to FastAPI Backend
+  Future<void> logV2vBroadcast({
+    required String senderId,
+    String senderPlate = '',
+    required String receiverId,
+    required double distanceMeters,
+    required double senderSpeedKmh,
+    double headingDeg = 0.0,
+    required double gpsLat,
+    required double gpsLng,
+    String areaName = '',
+    required String messageType,
+    String channel = 'V2V_50M',
+    String deliveryStatus = 'ACCEPTED',
+    required String payloadText,
+    bool accepted = true,
+    bool isNetworkWide = false,
+  }) async {
+    try {
+      await client
+          .post(
+            Uri.parse('$baseUrl${ApiEndpoints.simV2vLog}'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              "sender_id": senderId,
+              "sender_plate": senderPlate,
+              "receiver_id": receiverId,
+              "distance_meters": distanceMeters,
+              "sender_speed_kmh": senderSpeedKmh,
+              "heading_deg": headingDeg,
+              "gps_lat": gpsLat,
+              "gps_lng": gpsLng,
+              "area_name": areaName,
+              "message_type": messageType,
+              "channel": channel,
+              "delivery_status": deliveryStatus,
+              "payload_text": payloadText,
+              "accepted": accepted,
+              "is_network_wide": isNetworkWide,
+            }),
+          )
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {
+      // Simulation stays responsive offline even if FastAPI server isn't running
+    }
+  }
+
+  /// 9. Broadcast Network-Wide Attack Alert to Backend Store
+  Future<void> postAttackBroadcast({
+    required String attackerId,
+    String licensePlate = '',
+    required String attackType,
+    required double gpsLat,
+    required double gpsLng,
+    required String roadName,
+    String areaName = '',
+    required double trustScore,
+    required List<String> notifiedVehicles,
+    required String evidence,
+  }) async {
+    try {
+      await client
+          .post(
+            Uri.parse('$baseUrl${ApiEndpoints.simAttackBroadcast}'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              "attacker_id": attackerId,
+              "license_plate": licensePlate,
+              "attack_type": attackType,
+              "gps_lat": gpsLat,
+              "gps_lng": gpsLng,
+              "road_name": roadName,
+              "area_name": areaName,
+              "trust_score": trustScore,
+              "notified_vehicles": notifiedVehicles,
+              "evidence": evidence,
+            }),
+          )
+          .timeout(const Duration(seconds: 4));
+    } catch (_) {}
+  }
+
+  /// 10. Notify Police Command about Vehicle Misbehavior
+  Future<void> postPoliceReport({
+    required String reportId,
+    required String offenderId,
+    String offenderPlate = '',
+    required String misbehaviorType,
+    required double gpsLat,
+    required double gpsLng,
+    required String roadName,
+    String areaName = '',
+    required String evidence,
+    required String assignedUnit,
+    String dispatchStatus = 'DISPATCHED',
+  }) async {
+    try {
+      await client
+          .post(
+            Uri.parse('$baseUrl${ApiEndpoints.simPoliceReport}'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              "report_id": reportId,
+              "offender_id": offenderId,
+              "offender_plate": offenderPlate,
+              "misbehavior_type": misbehaviorType,
+              "gps_lat": gpsLat,
+              "gps_lng": gpsLng,
+              "road_name": roadName,
+              "area_name": areaName,
+              "evidence": evidence,
+              "assigned_unit": assignedUnit,
+              "dispatch_status": dispatchStatus,
+            }),
+          )
+          .timeout(const Duration(seconds: 4));
+    } catch (_) {}
+  }
+
+  /// 11. Report Collision / Overlap Accident to Backend (with OBB-SAT pre-impact speeds)
+  Future<void> postAccidentReport({
+    required String accidentId,
+    required List<String> involvedVehicles,
+    List<String> involvedPlates = const [],
+    Map<String, double> involvedSpeedsKmh = const {},
+    String collisionModel = 'OBB_SAT_SIM_SPACE',
+    required double gpsLat,
+    required double gpsLng,
+    required String roadName,
+    String areaName = '',
+    String severity = 'Critical',
+    required int notifiedVehiclesCount,
+    bool policeNotified = true,
+  }) async {
+    try {
+      await client
+          .post(
+            Uri.parse('$baseUrl${ApiEndpoints.simAccidentReport}'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              "accident_id": accidentId,
+              "involved_vehicles": involvedVehicles,
+              "involved_plates": involvedPlates,
+              "involved_speeds_kmh": involvedSpeedsKmh,
+              "collision_model": collisionModel,
+              "gps_lat": gpsLat,
+              "gps_lng": gpsLng,
+              "road_name": roadName,
+              "area_name": areaName,
+              "severity": severity,
+              "notified_vehicles_count": notifiedVehiclesCount,
+              "police_notified": policeNotified,
+            }),
+          )
+          .timeout(const Duration(seconds: 4));
+    } catch (_) {}
   }
 }

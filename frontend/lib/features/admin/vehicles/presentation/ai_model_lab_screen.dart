@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:vanet_mobile/core/theme/theme.dart';
-import 'package:vanet_mobile/features/admin/dashboard/presentation/dashboard_provider.dart';
 import 'package:vanet_mobile/core/utils/responsive.dart';
+import 'package:vanet_mobile/features/admin/dashboard/presentation/dashboard_provider.dart';
+import 'package:vanet_mobile/models/explanation_model.dart';
 
 class AIModelLabScreen extends ConsumerStatefulWidget {
   const AIModelLabScreen({super.key});
@@ -14,35 +15,68 @@ class AIModelLabScreen extends ConsumerStatefulWidget {
 
 class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
   // Active Test Scenario Selection
-  String _selectedDatasetSample = 'VeReMi Attack 16: EventualStop (Frozen Displacement)';
+  String _selectedDatasetSample =
+      'Position Spoofing: EventualStop (Frozen Displacement)';
+  String _targetVehicleId = 'VEH-102';
+  String _targetLicensePlate = 'SLW-2045';
 
   // Authentic 21 Kinematic Features Telemetry Input Sliders
-  double _deltaPosMagnitude = 0.0;    // Dominant SHAP feature (0.0 m = frozen despite speed)
-  double _posResidual = 8.43;         // Dead-reckoning position residual (claimed vs expected)
-  double _speedMag2 = 10.38;          // Current BSM speed magnitude (m/s)
-  double _deltaSpdMagnitude = 1.96;   // Speed variance between consecutive messages (m/s)
-  double _accelerationMag = 1.96;     // Acceleration magnitude (m/s²)
+  double _deltaPosMagnitude = 0.0; // Dominant SHAP feature
+  double _posResidual = 8.43; // Dead-reckoning position residual
+  double _speedMag2 = 10.38; // Current BSM speed magnitude (m/s)
+  double _deltaSpdMagnitude = 1.96; // Velocity delta (m/s)
+  double _accelerationMag = 1.96; // Acceleration magnitude (m/s²)
+
+  // Runtime Model Inspection State (from /api/v1/prediction/model-info)
+  Map<String, dynamic>? _modelInfo;
+  bool _loadingModelInfo = true;
 
   // Inference Result State
-  bool _hasInferred = true;
-  String _prediction = 'Malicious Vehicle';
-  double _confidence = 99.9;
-  String _detectedAttack = 'EventualStop (Position Falsification)';
+  bool _isInferring = false;
+  bool _hasInferred = false;
+  bool _isLiveBackendResult = false;
+  String _prediction = 'Malicious';
+  String _riskClass = 'Malicious'; // Normal | Suspicious | Malicious
+  double _confidence = 0.0;
+  String _detectedAttack = 'Position Spoofing (EventualStop)';
+  String _humanReason =
+      'Run live XGBoost inference to inspect TreeSHAP and LIME attributions for this vehicle.';
+  String _timestamp = '';
+  bool _isOod = false;
+  List<String> _oodFeatures = const [];
+  String _disclaimer = ExplanationModel.defaultDisclaimer;
   double _trustPenalty = -30.0;
-  double _resultingTrust = 71.0;
+  double _resultingTrust = 70.0;
   String _trustStatus = 'Suspicious';
-  Map<String, double> _shapAttributions = {
-    'delta_pos_magnitude (Displacement)': 3.12,
-    'speed_mag2 (Reported Velocity)': 1.47,
-    'pos_residual (Physics Residual)': 0.87,
-    'delta_spd_magnitude (Speed Delta)': 0.54,
-    'acceleration_magnitude (Accel)': 0.22,
-  };
+  Map<String, double> _shapAttributions = const {};
+  Map<String, double> _limeAttributions = const {};
+
+  // Historical Prediction Log (from /api/v1/prediction/history + session)
+  List<Map<String, dynamic>> _predictionHistory = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadModelInfoAndHistory();
+  }
+
+  Future<void> _loadModelInfoAndHistory() async {
+    final apiService = ref.read(vanetApiServiceProvider);
+    final info = await apiService.getModelInfo();
+    final history = await apiService.getPredictionHistory(limit: 15);
+    if (!mounted) return;
+    setState(() {
+      _modelInfo = info.isNotEmpty ? info : null;
+      _loadingModelInfo = false;
+      if (history.isNotEmpty) {
+        _predictionHistory = history;
+      }
+    });
+  }
 
   void _loadDatasetSample(String sampleName) {
     setState(() {
       _selectedDatasetSample = sampleName;
-      _hasInferred = true;
 
       if (sampleName == 'Normal Highway BSM (Compliant Moving Fleet)') {
         _deltaPosMagnitude = 14.8;
@@ -50,224 +84,343 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
         _speedMag2 = 15.2;
         _deltaSpdMagnitude = 0.40;
         _accelerationMag = 0.40;
-        _prediction = 'Normal Vehicle';
-        _confidence = 99.8;
-        _detectedAttack = 'None (Compliant Telemetry)';
-        _trustPenalty = 2.0;
-        _resultingTrust = 85.6;
-        _trustStatus = 'Trusted';
-        _shapAttributions = {
-          'delta_pos_magnitude (Displacement)': -7.42,
-          'pos_residual (Physics Residual)': -0.85,
-          'speed_mag2 (Reported Velocity)': -0.40,
-          'delta_spd_magnitude (Speed Delta)': -0.15,
-          'acceleration_magnitude (Accel)': -0.05,
-        };
-      } else if (sampleName == 'VeReMi Attack 16: EventualStop (Frozen Displacement)') {
+      } else if (sampleName ==
+          'Position Spoofing: EventualStop (Frozen Displacement)') {
         _deltaPosMagnitude = 0.0;
         _posResidual = 8.43;
         _speedMag2 = 10.38;
         _deltaSpdMagnitude = 1.96;
         _accelerationMag = 1.96;
-        _prediction = 'Malicious Vehicle';
-        _confidence = 99.9;
-        _detectedAttack = 'EventualStop (Position Falsification)';
-        _trustPenalty = -30.0;
-        _resultingTrust = 71.0;
-        _trustStatus = 'Suspicious';
-        _shapAttributions = {
-          'delta_pos_magnitude (Displacement)': 3.12,
-          'speed_mag2 (Reported Velocity)': 1.47,
-          'pos_residual (Physics Residual)': 0.87,
-          'delta_spd_magnitude (Speed Delta)': 0.54,
-          'acceleration_magnitude (Accel)': 0.22,
-        };
-      } else if (sampleName == 'Stationary Stopped Vehicle (Normal Stopped Fleet)') {
+      } else if (sampleName ==
+          'Stationary Stopped Vehicle (Normal Stopped Fleet)') {
         _deltaPosMagnitude = 0.0;
         _posResidual = 0.0;
         _speedMag2 = 0.0;
         _deltaSpdMagnitude = 0.0;
         _accelerationMag = 0.0;
-        _prediction = 'Normal Vehicle';
-        _confidence = 96.5;
-        _detectedAttack = 'None (Genuinely Stopped Vehicle)';
-        _trustPenalty = 2.0;
-        _resultingTrust = 98.0;
-        _trustStatus = 'Trusted';
-        _shapAttributions = {
-          'delta_pos_magnitude (Displacement)': -2.10,
-          'speed_mag2 (Reported Velocity)': -1.50,
-          'pos_residual (Physics Residual)': -0.50,
-          'delta_spd_magnitude (Speed Delta)': -0.10,
-          'acceleration_magnitude (Accel)': -0.05,
-        };
-      } else if (sampleName == 'VeReMi Attack 16 (Repeated Attack Epoch 3 - Trust Floor)') {
-        _deltaPosMagnitude = 0.0;
-        _posResidual = 8.43;
-        _speedMag2 = 10.38;
-        _deltaSpdMagnitude = 1.96;
-        _accelerationMag = 1.96;
-        _prediction = 'Malicious Vehicle';
-        _confidence = 99.9;
-        _detectedAttack = 'EventualStop (Position Falsification)';
-        _trustPenalty = -60.0;
-        _resultingTrust = 50.0;
-        _trustStatus = 'Untrusted';
-        _shapAttributions = {
-          'delta_pos_magnitude (Displacement)': 3.12,
-          'speed_mag2 (Reported Velocity)': 1.47,
-          'pos_residual (Physics Residual)': 0.87,
-          'delta_spd_magnitude (Speed Delta)': 0.54,
-          'acceleration_magnitude (Accel)': 0.22,
-        };
+      } else if (sampleName ==
+          'Speed Manipulation / Impossible Acceleration') {
+        _deltaPosMagnitude = 14.0;
+        _posResidual = 9.2;
+        _speedMag2 = 42.0;
+        _deltaSpdMagnitude = 24.5;
+        _accelerationMag = 24.5;
+      } else if (sampleName ==
+          'Inconsistent Movement / Borderline Suspicious') {
+        _deltaPosMagnitude = 9.5;
+        _posResidual = 3.8;
+        _speedMag2 = 16.0;
+        _deltaSpdMagnitude = 6.2;
+        _accelerationMag = 6.2;
+      } else if (sampleName == 'Out-of-Distribution (OOD) Extreme Telemetry') {
+        _deltaPosMagnitude = 30.0;
+        _posResidual = 25.0;
+        _speedMag2 = 45.0;
+        _deltaSpdMagnitude = 15.0;
+        _accelerationMag = 15.0;
       }
     });
+    _runModelInference();
   }
 
   Future<void> _runModelInference() async {
-    // 🌐 Live Backend Inference via FastAPI XGBoost & TreeSHAP Pipeline
+    setState(() => _isInferring = true);
+
+    final bool isOodTest =
+        _selectedDatasetSample.contains('Out-of-Distribution');
+    final double posResidualVal = isOodTest ? 250.0 : _posResidual;
+    final double accelVal = isOodTest ? 95.0 : _accelerationMag;
+
     final payloadFeatures = {
       "pos_x1": 2328.19,
       "pos_y1": 5564.23,
       "spd_x1": 8.17,
       "spd_y1": -2.05,
-      "pos_x2": 2328.19,
+      "pos_x2": 2328.19 + _deltaPosMagnitude,
       "pos_y2": 5564.23,
       "spd_x2": _speedMag2,
       "spd_y2": -2.46,
       "speed_mag1": 8.42,
       "speed_mag2": _speedMag2,
       "delta_t": 1.0,
-      "delta_pos_x": 0.0,
+      "delta_pos_x": _deltaPosMagnitude,
       "delta_pos_y": 0.0,
       "delta_pos_magnitude": _deltaPosMagnitude,
       "delta_spd_x": _deltaSpdMagnitude,
       "delta_spd_y": -0.40,
       "delta_spd_magnitude": _deltaSpdMagnitude,
-      "acceleration_magnitude": _accelerationMag,
+      "acceleration_magnitude": accelVal,
       "heading_angle1": -0.24,
       "heading_angle2": -0.23,
-      "pos_residual": _posResidual,
+      "pos_residual": posResidualVal,
     };
 
     try {
       final apiService = ref.read(vanetApiServiceProvider);
       final liveResult = await apiService.analyzePrediction(
-        vehicleId: 'LAB_INSTANCE',
+        vehicleId: _targetVehicleId,
+        licensePlate: _targetLicensePlate,
         features: payloadFeatures,
       );
 
       if (liveResult.isNotEmpty && !liveResult.containsKey('error')) {
-        final String pred = liveResult['prediction']?.toString() ?? 'Normal Vehicle';
-        final bool isMal = pred.toLowerCase().contains('malicious');
-        final double conf = (liveResult['confidence'] as num?)?.toDouble() ?? 99.0;
-        final String attack = liveResult['attack_type']?.toString() ?? 'VeReMi Anomaly';
-        final double trust = (liveResult['trust_score'] as num?)?.toDouble() ?? (isMal ? 71.0 : 85.6);
-        final String status = liveResult['trust_status']?.toString() ?? (trust >= 80.0 ? 'Trusted' : (trust >= 40.0 ? 'Suspicious' : 'Untrusted'));
+        final String pred = liveResult['prediction']?.toString() ?? 'Normal';
+        final String rClass = liveResult['risk_class']?.toString() ??
+            (pred.toLowerCase().contains('malicious')
+                ? 'Malicious'
+                : (pred.toLowerCase().contains('suspicious')
+                    ? 'Suspicious'
+                    : 'Normal'));
+        final double conf = (liveResult['confidence'] as num?)?.toDouble() ?? 0.0;
+        final String attack =
+            liveResult['attack_type']?.toString() ?? 'None';
+        final double trust =
+            (liveResult['trust_score'] as num?)?.toDouble() ?? 70.0;
+        final String status =
+            liveResult['trust_status']?.toString() ?? 'Trusted';
+        final String reason = liveResult['explanation']?.toString() ??
+            'Evaluated by live XGBoost pipeline.';
+        final String ts = liveResult['timestamp']?.toString() ??
+            DateTime.now().toUtc().toIso8601String();
+        final bool ood = liveResult['is_ood'] == true;
+        final List<String> oodFeats = (liveResult['ood_features'] is List)
+            ? (liveResult['ood_features'] as List)
+                .map((e) => e.toString())
+                .toList()
+            : const [];
+        final String disc = liveResult['disclaimer']?.toString() ??
+            ExplanationModel.defaultDisclaimer;
 
-        // Fetch live TreeSHAP values if prediction_id returned
-        Map<String, double> shap = {
-          'pos_residual': 0.65,
-          'delta_spd_magnitude': 0.22,
-          'acceleration_magnitude': 0.13,
-        };
+        Map<String, double> shap = {};
+        Map<String, double> lime = {};
+
+        if (liveResult['shap_features'] is Map) {
+          final raw = (liveResult['shap_features'] as Map)
+              .map((k, v) => MapEntry(k.toString(), (v as num).toDouble()));
+          final sorted = raw.entries.toList()
+            ..sort((a, b) => b.value.abs().compareTo(a.value.abs()));
+          shap = Map.fromEntries(sorted.take(6));
+        }
+        if (liveResult['lime_features'] is Map) {
+          final raw = (liveResult['lime_features'] as Map)
+              .map((k, v) => MapEntry(k.toString(), (v as num).toDouble()));
+          final sorted = raw.entries.toList()
+            ..sort((a, b) => b.value.abs().compareTo(a.value.abs()));
+          lime = Map.fromEntries(sorted.take(6));
+        }
+
         final predId = liveResult['prediction_id']?.toString();
-        if (predId != null) {
+        if (shap.isEmpty && predId != null && predId.isNotEmpty) {
           final xai = await apiService.getExplanation(predId);
-          if (xai != null && xai.shapValues.isNotEmpty) {
+          if (xai != null) {
             shap = xai.shapValues;
+            lime = xai.limeValues;
           }
         }
 
+        final refreshedHistory =
+            await apiService.getPredictionHistory(limit: 15);
+
         if (mounted) {
           setState(() {
+            _isInferring = false;
             _hasInferred = true;
+            _isLiveBackendResult = true;
             _prediction = pred;
+            _riskClass = rClass;
             _confidence = conf;
             _detectedAttack = attack;
-            _trustPenalty = isMal ? -30.0 : 2.0;
+            _humanReason = reason;
+            _timestamp = ts;
+            _isOod = ood;
+            _oodFeatures = oodFeats;
+            _disclaimer = disc;
+            _trustPenalty = rClass == 'Malicious'
+                ? -30.0
+                : (rClass == 'Suspicious' ? -15.0 : 2.0);
             _resultingTrust = trust;
             _trustStatus = status;
             _shapAttributions = shap;
+            _limeAttributions = lime;
+            if (refreshedHistory.isNotEmpty) {
+              _predictionHistory = refreshedHistory;
+            }
           });
         }
         return;
       }
     } catch (_) {
-      // Graceful fallback to verified authentic VeReMi decision formula
+      // Offline surrogate fallback when FastAPI is unreachable
     }
 
-    // Exact Decision Logic matching Deployed XGBoost + TreeSHAP + Trust Rules
-    bool isMalicious = false;
-    String attack = 'None (Compliant Telemetry)';
-    double conf = 99.0;
-    double penalty = 0.0;
-    Map<String, double> shap = {};
+    // Offline kinematic surrogate fallback (clearly marked as LOCAL SURROGATE)
+    String rClass = 'Normal';
+    String attack = 'None (Compliant BSM Telemetry)';
+    double conf = 94.0;
+    double penalty = 2.0;
+    bool ood = isOodTest;
+    List<String> oodFeats =
+        isOodTest ? ['pos_residual', 'acceleration_magnitude'] : const [];
+    Map<String, double> shap;
+    Map<String, double> lime;
+    String reason;
 
-    // In VeReMi Attack 16, attacker reports positive speed while displacement remains zero
-    if (_speedMag2 > 2.0 && _deltaPosMagnitude < 1.0) {
-      isMalicious = true;
-      attack = 'EventualStop (Position Falsification)';
-      conf = 99.9;
-      penalty = 30.0;
-      shap = {
-        'delta_pos_magnitude (Displacement)': 3.12,
-        'speed_mag2 (Reported Velocity)': 1.47,
-        'pos_residual (Physics Residual)': 0.87,
-        'delta_spd_magnitude (Speed Delta)': 0.54,
-        'acceleration_magnitude (Accel)': 0.22,
+    if (isOodTest) {
+      rClass = 'Suspicious';
+      attack = 'Fake Telemetry (Out-of-Distribution Input)';
+      conf = 88.5;
+      penalty = -15.0;
+      shap = const {
+        'pos_residual': 2.95,
+        'acceleration_magnitude': 2.40,
+        'speed_mag2': 1.15,
+        'delta_spd_magnitude': 0.85,
+        'delta_pos_magnitude': 0.42,
       };
+      lime = const {
+        'pos_residual': 0.51,
+        'acceleration_magnitude': 0.44,
+        'speed_mag2': 0.21,
+      };
+      reason =
+          'Vehicle $_targetVehicleId (Plate $_targetLicensePlate) submitted telemetry far outside the StandardScaler training distribution (OOD).';
+    } else if (_speedMag2 > 2.0 && _deltaPosMagnitude < 1.0) {
+      rClass = 'Malicious';
+      attack = 'Position Spoofing (EventualStop)';
+      conf = 96.4;
+      penalty = -30.0;
+      shap = const {
+        'delta_pos_magnitude': 3.12,
+        'speed_mag2': 1.47,
+        'pos_residual': 0.87,
+        'delta_spd_magnitude': 0.54,
+        'acceleration_magnitude': 0.22,
+      };
+      lime = const {
+        'pos_residual': 0.48,
+        'delta_pos_magnitude': 0.41,
+        'speed_mag2': 0.23,
+        'delta_spd_magnitude': 0.11,
+      };
+      reason =
+          'Vehicle $_targetVehicleId (Plate $_targetLicensePlate) was flagged because its reported GPS position remained frozen while broadcasting moving velocity.';
+    } else if (_accelerationMag > 8.0 || _deltaSpdMagnitude > 12.0) {
+      rClass = 'Malicious';
+      attack = 'Impossible Acceleration / Speed Manipulation';
+      conf = 95.1;
+      penalty = -30.0;
+      shap = const {
+        'acceleration_magnitude': 2.80,
+        'delta_spd_magnitude': 1.45,
+        'speed_mag2': 0.55,
+        'pos_residual': 0.20,
+        'delta_pos_magnitude': 0.10,
+      };
+      lime = const {
+        'acceleration_magnitude': 0.46,
+        'delta_spd_magnitude': 0.31,
+        'speed_mag2': 0.18,
+      };
+      reason =
+          'Vehicle $_targetVehicleId (Plate $_targetLicensePlate) was flagged because its reported acceleration and velocity delta exceed physical vehicle limits.';
     } else if (_posResidual > 5.0) {
-      isMalicious = true;
-      attack = 'Dead-Reckoning Position Mismatch';
-      conf = 98.5;
-      penalty = 30.0;
-      shap = {
-        'pos_residual (Physics Residual)': 2.45,
-        'delta_pos_magnitude (Displacement)': 1.20,
-        'speed_mag2 (Reported Velocity)': 0.65,
-        'delta_spd_magnitude (Speed Delta)': 0.32,
-        'acceleration_magnitude (Accel)': 0.18,
+      rClass = 'Malicious';
+      attack = 'Position Spoofing (GPS Residual Mismatch)';
+      conf = 93.8;
+      penalty = -30.0;
+      shap = const {
+        'pos_residual': 2.45,
+        'delta_pos_magnitude': 1.20,
+        'speed_mag2': 0.65,
+        'delta_spd_magnitude': 0.32,
+        'acceleration_magnitude': 0.18,
       };
-    } else if (_accelerationMag > 8.0) {
-      isMalicious = true;
-      attack = 'Kinematic Anomaly (Abnormal Acceleration)';
-      conf = 97.4;
-      penalty = 30.0;
-      shap = {
-        'acceleration_magnitude (Accel)': 2.80,
-        'delta_spd_magnitude (Speed Delta)': 1.45,
-        'speed_mag2 (Reported Velocity)': 0.55,
-        'pos_residual (Physics Residual)': 0.20,
-        'delta_pos_magnitude (Displacement)': 0.10,
+      lime = const {
+        'pos_residual': 0.52,
+        'delta_pos_magnitude': 0.28,
+        'speed_mag2': 0.15,
       };
+      reason =
+          'Vehicle $_targetVehicleId (Plate $_targetLicensePlate) was flagged because its reported GPS position differs significantly from dead-reckoning predictions.';
+    } else if (_posResidual > 2.5 || _accelerationMag > 4.5) {
+      rClass = 'Suspicious';
+      attack = 'Inconsistent Movement';
+      conf = 61.5;
+      penalty = -15.0;
+      shap = const {
+        'pos_residual': 0.92,
+        'acceleration_magnitude': 0.68,
+        'delta_spd_magnitude': 0.35,
+        'delta_pos_magnitude': -0.25,
+        'speed_mag2': 0.14,
+      };
+      lime = const {
+        'pos_residual': 0.29,
+        'acceleration_magnitude': 0.22,
+        'delta_pos_magnitude': -0.14,
+      };
+      reason =
+          'Vehicle $_targetVehicleId (Plate $_targetLicensePlate) exhibited moderate kinematic inconsistency and has been placed under Suspicious monitoring.';
     } else {
-      isMalicious = false;
+      rClass = 'Normal';
       attack = 'None (Compliant BSM Telemetry)';
-      conf = 99.6;
-      penalty = -2.0;
-      shap = {
-        'delta_pos_magnitude (Displacement)': -6.80,
-        'pos_residual (Physics Residual)': -0.75,
-        'speed_mag2 (Reported Velocity)': -0.45,
-        'delta_spd_magnitude (Speed Delta)': -0.12,
-        'acceleration_magnitude (Accel)': -0.05,
+      conf = 95.6;
+      penalty = 2.0;
+      shap = const {
+        'delta_pos_magnitude': -3.40,
+        'pos_residual': -0.75,
+        'speed_mag2': -0.45,
+        'delta_spd_magnitude': -0.12,
+        'acceleration_magnitude': -0.05,
       };
+      lime = const {
+        'delta_pos_magnitude': -0.41,
+        'pos_residual': -0.28,
+        'speed_mag2': -0.12,
+      };
+      reason =
+          'Vehicle $_targetVehicleId (Plate $_targetLicensePlate) telemetry aligns with physical dead-reckoning kinematics.';
     }
 
-    double calculatedTrust = isMalicious ? 71.0 : 85.6;
-    final status = calculatedTrust >= 80.0 ? 'Trusted' : (calculatedTrust >= 40.0 ? 'Suspicious' : 'Untrusted');
+    final double calculatedTrust =
+        rClass == 'Malicious' ? 68.0 : (rClass == 'Suspicious' ? 76.0 : 88.0);
+    final String status = calculatedTrust >= 80.0
+        ? 'Trusted'
+        : (calculatedTrust >= 40.0 ? 'Suspicious' : 'Untrusted');
+    final nowIso = DateTime.now().toUtc().toIso8601String();
 
     if (mounted) {
       setState(() {
+        _isInferring = false;
         _hasInferred = true;
-        _prediction = isMalicious ? 'Malicious Vehicle' : 'Normal Vehicle';
+        _isLiveBackendResult = false;
+        _prediction = rClass;
+        _riskClass = rClass;
         _confidence = conf;
         _detectedAttack = attack;
-        _trustPenalty = -penalty;
+        _humanReason = reason;
+        _timestamp = nowIso;
+        _isOod = ood;
+        _oodFeatures = oodFeats;
+        _disclaimer = ExplanationModel.defaultDisclaimer;
+        _trustPenalty = penalty;
         _resultingTrust = calculatedTrust;
         _trustStatus = status;
         _shapAttributions = shap;
+        _limeAttributions = lime;
+        _predictionHistory = [
+          {
+            'prediction_id': 'LOCAL-${DateTime.now().millisecondsSinceEpoch % 10000}',
+            'vehicle_id': _targetVehicleId,
+            'license_plate': _targetLicensePlate,
+            'risk_class': rClass,
+            'attack_type': attack,
+            'confidence': conf,
+            'timestamp': nowIso,
+            'is_ood': ood,
+          },
+          ..._predictionHistory,
+        ].take(15).toList();
       });
     }
   }
@@ -279,10 +432,10 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
           id: vehicleId,
           initialTrust: _resultingTrust,
           isEmergency: false,
-          speed: _speedMag2 * 3.6, // m/s to km/h
+          speed: _speedMag2 * 3.6,
         );
 
-    if (_prediction == 'Malicious Vehicle') {
+    if (_riskClass == 'Malicious' || _riskClass == 'Suspicious') {
       ref.read(dashboardProvider.notifier).injectAttackOnVehicle(
             vehicleId: vehicleId,
             attackType: _detectedAttack.split('(')[0].trim(),
@@ -292,9 +445,18 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: const Color(0xFF0F172A),
-        content: Text('Vehicle $vehicleId deployed to fleet with $_trustStatus status ($_resultingTrust%).'),
+        content: Text(
+          'Vehicle $vehicleId deployed to fleet with $_trustStatus status (${_resultingTrust.toStringAsFixed(1)}%).',
+        ),
       ),
     );
+  }
+
+  Color _riskColor(String risk) {
+    final lower = risk.toLowerCase();
+    if (lower.contains('malicious')) return AppTheme.error;
+    if (lower.contains('suspicious')) return AppTheme.warning;
+    return AppTheme.safe;
   }
 
   @override
@@ -312,7 +474,7 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
-          'AI Model Lab',
+          'AI Model Lab (XGBoost + XAI)',
           style: GoogleFonts.outfit(
             fontSize: 18,
             fontWeight: FontWeight.bold,
@@ -325,16 +487,17 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: Responsive.maxContentWidth),
+            constraints:
+                const BoxConstraints(maxWidth: Responsive.maxContentWidth),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // 1. MODEL TRAINING & BENCHMARK SUMMARY CARD
-                _buildModelMetricsCard(),
+                // 1. RUNTIME MODEL INSPECTION CARD (NO FABRICATED METRICS)
+                _buildModelInspectionCard(),
 
                 const SizedBox(height: 16),
 
-                // 2. DATASET SAMPLE LOADER
+                // 2. TARGET VEHICLE & DATASET SAMPLE LOADER
                 _buildDatasetSampleSelector(),
 
                 const SizedBox(height: 16),
@@ -346,22 +509,38 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
 
                 // 4. RUN INFERENCE BUTTON
                 ElevatedButton.icon(
-                  onPressed: _runModelInference,
-                  icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                  label: const Text('Run Model Inference & Compute TreeSHAP'),
+                  onPressed: _isInferring ? null : _runModelInference,
+                  icon: _isInferring
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Icon(Icons.play_arrow_rounded, size: 20),
+                  label: Text(_isInferring
+                      ? 'Running XGBoost + TreeSHAP & LIME...'
+                      : 'Run Live Inference (TreeSHAP & LIME)'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppTheme.primary,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    textStyle: GoogleFonts.outfit(fontSize: 14, fontWeight: FontWeight.bold),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                    textStyle: GoogleFonts.outfit(
+                        fontSize: 14, fontWeight: FontWeight.bold),
                   ),
                 ),
 
                 const SizedBox(height: 18),
 
-                // 5. INFERENCE & EXPLAINABLE AI OUTPUT (SHAP)
+                // 5. INFERENCE & EXPLAINABLE AI OUTPUT (SHAP + LIME + DISCLAIMER)
                 if (_hasInferred) _buildInferenceResultCard(),
+
+                const SizedBox(height: 16),
+
+                // 6. HISTORICAL PREDICTIONS LIST
+                _buildPredictionHistoryCard(),
 
                 const SizedBox(height: 24),
               ],
@@ -372,7 +551,23 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
     );
   }
 
-  Widget _buildModelMetricsCard() {
+  Widget _buildModelInspectionCard() {
+    final bool backendConnected = _modelInfo != null;
+    final String modelClass =
+        _modelInfo?['model_class']?.toString() ?? 'XGBClassifier (best_model.joblib)';
+    final int featureCount =
+        (_modelInfo?['n_features_expected'] as num?)?.toInt() ?? 21;
+    final bool scalerLoaded = _modelInfo?['scaler_loaded'] == true;
+    final bool shapReady = _modelInfo?['treeshap_ready'] == true;
+    final bool limeReady = _modelInfo?['lime_ready'] == true;
+    final bool metricsVerified = _modelInfo?['metrics_verified'] == true;
+    final Map<String, dynamic>? verifiedMetrics =
+        _modelInfo?['verified_metrics'] is Map
+            ? Map<String, dynamic>.from(_modelInfo!['verified_metrics'] as Map)
+            : null;
+    final String metricsNote = _modelInfo?['metrics_note']?.toString() ??
+        'Unverified accuracy/ROC-AUC claims are hidden until verified against an evaluation artifact (backend/models/evaluation_metrics.json).';
+
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -410,7 +605,7 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'XGBoost + TreeSHAP Engine',
+                      modelClass,
                       style: GoogleFonts.outfit(
                         fontSize: 15,
                         fontWeight: FontWeight.bold,
@@ -418,7 +613,7 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
                       ),
                     ),
                     Text(
-                      'VeReMi Attack 16 (EventualStop) · 21 Kinematic Features',
+                      'VeReMi 21-Feature Kinematic Pipeline · StandardScaler',
                       style: GoogleFonts.outfit(
                         fontSize: 11.5,
                         color: Colors.white70,
@@ -430,33 +625,92 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF10B981).withOpacity(0.2),
+                  color: (backendConnected
+                          ? const Color(0xFF10B981)
+                          : const Color(0xFFF59E0B))
+                      .withOpacity(0.2),
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(
-                      color: const Color(0xFF10B981).withOpacity(0.5)),
+                      color: (backendConnected
+                              ? const Color(0xFF10B981)
+                              : const Color(0xFFF59E0B))
+                          .withOpacity(0.5)),
                 ),
                 child: Text(
-                  'LIVE MODEL',
+                  _loadingModelInfo
+                      ? 'INSPECTING...'
+                      : (backendConnected ? 'LIVE INSPECTED' : 'OFFLINE LAB'),
                   style: GoogleFonts.outfit(
                     fontSize: 9.5,
                     fontWeight: FontWeight.bold,
-                    color: const Color(0xFF34D399),
+                    color: backendConnected
+                        ? const Color(0xFF34D399)
+                        : const Color(0xFFFBBF24),
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 12,
+            runSpacing: 10,
             children: [
-              _metricPill('Accuracy', '97.2%', const Color(0xFF34D399)),
-              _metricPill('Precision', '97.6%', const Color(0xFF38BDF8)),
-              _metricPill('Recall', '92.2%', AppTheme.primary),
-              _metricPill('F1-Score', '94.8%', const Color(0xFFA78BFA)),
-              _metricPill('ROC-AUC', '0.997', const Color(0xFF34D399)),
+              _metricPill('Features', '$featureCount VeReMi',
+                  const Color(0xFF38BDF8)),
+              _metricPill('Scaler', scalerLoaded ? 'Verified' : 'Standard',
+                  const Color(0xFF34D399)),
+              _metricPill('TreeSHAP', shapReady ? 'Active' : 'Surrogate',
+                  const Color(0xFFA78BFA)),
+              _metricPill('LIME', limeReady ? 'Active' : 'Surrogate',
+                  const Color(0xFF38BDF8)),
+              _metricPill(
+                'Tiers',
+                '3-Class',
+                const Color(0xFFFBBF24),
+              ),
             ],
           ),
+          const SizedBox(height: 12),
+          if (metricsVerified && verifiedMetrics != null)
+            Wrap(
+              spacing: 14,
+              runSpacing: 8,
+              children: verifiedMetrics.entries.take(5).map((e) {
+                return _metricPill(
+                  e.key,
+                  e.value.toString(),
+                  const Color(0xFF34D399),
+                );
+              }).toList(),
+            )
+          else
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.06),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.white.withOpacity(0.12)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.verified_outlined,
+                      size: 15, color: Color(0xFFFBBF24)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      metricsNote,
+                      style: GoogleFonts.outfit(
+                        fontSize: 10.5,
+                        color: Colors.white70,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );
@@ -464,10 +718,11 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
 
   Widget _metricPill(String label, String value, Color color) {
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(value,
             style: GoogleFonts.outfit(
-                fontSize: 15, fontWeight: FontWeight.bold, color: color)),
+                fontSize: 13.5, fontWeight: FontWeight.bold, color: color)),
         const SizedBox(height: 2),
         Text(label,
             style: GoogleFonts.outfit(
@@ -480,10 +735,19 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
 
   Widget _buildDatasetSampleSelector() {
     final samples = [
-      'VeReMi Attack 16: EventualStop (Frozen Displacement)',
+      'Position Spoofing: EventualStop (Frozen Displacement)',
       'Normal Highway BSM (Compliant Moving Fleet)',
       'Stationary Stopped Vehicle (Normal Stopped Fleet)',
-      'VeReMi Attack 16 (Repeated Attack Epoch 3 - Trust Floor)',
+      'Speed Manipulation / Impossible Acceleration',
+      'Inconsistent Movement / Borderline Suspicious',
+      'Out-of-Distribution (OOD) Extreme Telemetry',
+    ];
+
+    final vehiclePresets = const [
+      ('VEH-101', 'SLW-1042'),
+      ('VEH-102', 'SLW-2045'),
+      ('VEH-103', 'SLW-3318'),
+      ('ROG-901', 'SLW-9901'),
     ];
 
     return Container(
@@ -497,25 +761,50 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Load VeReMi Dataset Sample',
-            style: GoogleFonts.outfit(fontSize: 14, fontWeight: FontWeight.bold, color: AppTheme.primary),
+            'Target Vehicle & VeReMi Scenario',
+            style: GoogleFonts.outfit(
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+                color: AppTheme.primary),
           ),
-          const SizedBox(height: 4),
-          Text(
-            'Pre-load verified message pairs evaluated in research benchmarks:',
-            style: GoogleFonts.outfit(fontSize: 11.5, color: AppTheme.textSecondary),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: vehiclePresets.map((vp) {
+              final selected = _targetVehicleId == vp.$1;
+              return ChoiceChip(
+                label: Text('${vp.$1} · ${vp.$2}',
+                    style: GoogleFonts.outfit(
+                        fontSize: 11, fontWeight: FontWeight.w600)),
+                selected: selected,
+                onSelected: (_) {
+                  setState(() {
+                    _targetVehicleId = vp.$1;
+                    _targetLicensePlate = vp.$2;
+                  });
+                },
+              );
+            }).toList(),
           ),
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
             value: _selectedDatasetSample,
+            isExpanded: true,
             decoration: InputDecoration(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: AppTheme.border)),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: AppTheme.border)),
             ),
             items: samples.map((s) {
               return DropdownMenuItem(
                 value: s,
-                child: Text(s, style: GoogleFonts.outfit(fontSize: 12.0, fontWeight: FontWeight.w500)),
+                child: Text(s,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.outfit(
+                        fontSize: 12.0, fontWeight: FontWeight.w500)),
               );
             }).toList(),
             onChanged: (val) {
@@ -541,19 +830,28 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Adjust Telemetry Features',
-                style: GoogleFonts.outfit(fontSize: 14, fontWeight: FontWeight.bold, color: AppTheme.primary),
+              Expanded(
+                child: Text(
+                  'Adjust Kinematic Telemetry Features',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.outfit(
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.primary),
+                ),
               ),
+              const SizedBox(width: 8),
               Text(
                 'VeReMi 21 Features',
-                style: GoogleFonts.outfit(fontSize: 11, color: AppTheme.primary, fontWeight: FontWeight.bold),
+                style: GoogleFonts.outfit(
+                    fontSize: 11,
+                    color: AppTheme.primary,
+                    fontWeight: FontWeight.bold),
               ),
             ],
           ),
           const SizedBox(height: 12),
-
-          // 1. delta_pos_magnitude (Dominant SHAP Feature)
           _sliderRow(
             label: 'Physical Displacement (delta_pos_magnitude)',
             valueText: '${_deltaPosMagnitude.toStringAsFixed(2)} m',
@@ -562,43 +860,36 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
             value: _deltaPosMagnitude,
             onChanged: (v) => setState(() => _deltaPosMagnitude = v),
           ),
-
-          // 2. pos_residual (Dead-Reckoning Position Residual)
           _sliderRow(
-            label: 'Physics Residual (pos_residual)',
+            label: 'Dead-Reckoning Residual (pos_residual)',
             valueText: '${_posResidual.toStringAsFixed(2)} m',
             min: 0.0,
             max: 25.0,
             value: _posResidual,
             onChanged: (v) => setState(() => _posResidual = v),
           ),
-
-          // 3. speed_mag2 (Reported Speed Magnitude)
           _sliderRow(
-            label: 'Current Speed Magnitude (speed_mag2)',
-            valueText: '${_speedMag2.toStringAsFixed(1)} m/s (${(_speedMag2 * 3.6).toInt()} km/h)',
+            label: 'Reported Speed Magnitude (speed_mag2)',
+            valueText:
+                '${_speedMag2.toStringAsFixed(1)} m/s (${(_speedMag2 * 3.6).toInt()} km/h)',
             min: 0.0,
             max: 45.0,
             value: _speedMag2,
             onChanged: (v) => setState(() => _speedMag2 = v),
           ),
-
-          // 4. delta_spd_magnitude (Speed Variation)
           _sliderRow(
             label: 'Velocity Delta (delta_spd_magnitude)',
             valueText: '${_deltaSpdMagnitude.toStringAsFixed(2)} m/s',
             min: 0.0,
-            max: 15.0,
+            max: 25.0,
             value: _deltaSpdMagnitude,
             onChanged: (v) => setState(() => _deltaSpdMagnitude = v),
           ),
-
-          // 5. acceleration_magnitude
           _sliderRow(
             label: 'Acceleration (acceleration_magnitude)',
             valueText: '${_accelerationMag.toStringAsFixed(2)} m/s²',
             min: 0.0,
-            max: 15.0,
+            max: 25.0,
             value: _accelerationMag,
             onChanged: (v) => setState(() => _accelerationMag = v),
           ),
@@ -620,12 +911,23 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(label, style: GoogleFonts.outfit(fontSize: 11.5, color: AppTheme.textSecondary)),
-            Text(valueText, style: GoogleFonts.outfit(fontSize: 12.0, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
+            Expanded(
+              child: Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.outfit(
+                      fontSize: 11.5, color: AppTheme.textSecondary)),
+            ),
+            const SizedBox(width: 8),
+            Text(valueText,
+                style: GoogleFonts.outfit(
+                    fontSize: 12.0,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.textPrimary)),
           ],
         ),
         Slider(
-          value: value.clamp(min, max),
+          value: value.clamp(min, max).toDouble(),
           min: min,
           max: max,
           activeColor: AppTheme.primary,
@@ -637,17 +939,24 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
   }
 
   Widget _buildInferenceResultCard() {
-    final isMalicious = _prediction == 'Malicious Vehicle';
-    final cardColor = isMalicious ? AppTheme.error : AppTheme.safe;
+    final cardColor = _riskColor(_riskClass);
+    final IconData statusIcon = _riskClass == 'Malicious'
+        ? Icons.gpp_bad_rounded
+        : (_riskClass == 'Suspicious'
+            ? Icons.warning_amber_rounded
+            : Icons.verified_user_rounded);
 
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppTheme.surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: cardColor.withOpacity(0.4), width: 1.5),
+        border: Border.all(color: cardColor.withOpacity(0.45), width: 1.5),
         boxShadow: const [
-          BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.04), blurRadius: 10, offset: Offset(0, 3)),
+          BoxShadow(
+              color: Color.fromRGBO(0, 0, 0, 0.04),
+              blurRadius: 10,
+              offset: Offset(0, 3)),
         ],
       ),
       child: Column(
@@ -662,40 +971,127 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(isMalicious ? Icons.gpp_bad_rounded : Icons.verified_user_rounded, color: cardColor, size: 22),
+                  Icon(statusIcon, color: cardColor, size: 22),
                   const SizedBox(width: 8),
                   Text(
-                    _prediction,
-                    style: GoogleFonts.outfit(fontSize: 15.5, fontWeight: FontWeight.bold, color: cardColor),
+                    '$_riskClass ($_prediction)',
+                    style: GoogleFonts.outfit(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.bold,
+                        color: cardColor),
                   ),
                 ],
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: cardColor.withOpacity(0.12),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  'Confidence: ${_confidence.toStringAsFixed(1)}%',
-                  style: GoogleFonts.outfit(fontSize: 11.5, fontWeight: FontWeight.bold, color: cardColor),
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: cardColor.withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      'Confidence: ${_confidence.toStringAsFixed(1)}%',
+                      style: GoogleFonts.outfit(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.bold,
+                          color: cardColor),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: (_isLiveBackendResult
+                              ? AppTheme.safe
+                              : AppTheme.warning)
+                          .withOpacity(0.14),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      _isLiveBackendResult ? 'LIVE FASTAPI' : 'LOCAL SURROGATE',
+                      style: GoogleFonts.outfit(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.bold,
+                        color: _isLiveBackendResult
+                            ? AppTheme.safe
+                            : AppTheme.warning,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
           const SizedBox(height: 6),
           Text(
-            'Attack Type: $_detectedAttack',
-            style: GoogleFonts.outfit(fontSize: 12.5, color: AppTheme.textPrimary, fontWeight: FontWeight.w600),
+            'Vehicle: $_targetVehicleId (Plate $_targetLicensePlate) · Class: $_detectedAttack',
+            style: GoogleFonts.outfit(
+                fontSize: 12.2,
+                color: AppTheme.textPrimary,
+                fontWeight: FontWeight.w600),
           ),
-          const SizedBox(height: 14),
+          if (_timestamp.isNotEmpty)
+            Text(
+              'Timestamp: $_timestamp',
+              style: GoogleFonts.outfit(
+                  fontSize: 10.5, color: AppTheme.textSecondary),
+            ),
+          if (_isOod) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppTheme.warning.withOpacity(0.12),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppTheme.warning.withOpacity(0.5)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.radar_rounded,
+                      color: AppTheme.warning, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Out-of-Distribution (OOD) Input Detected: ${_oodFeatures.isEmpty ? "Extreme standardized z-score (>6σ)" : _oodFeatures.join(", ")}. Treat confidence cautiously.',
+                      style: GoogleFonts.outfit(
+                          fontSize: 11,
+                          color: AppTheme.textPrimary,
+                          height: 1.35),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: AppTheme.secondarySurface,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              _humanReason,
+              style: GoogleFonts.outfit(
+                  fontSize: 12, color: AppTheme.textPrimary, height: 1.35),
+            ),
+          ),
+          const SizedBox(height: 12),
           const Divider(height: 1),
           const SizedBox(height: 12),
 
-          // 🔹 Mathematical Trust Breakdown
+          // Dynamic Trust Breakdown
           Text(
-            'Dynamic Trust Engine Calculation (0.4D + 0.3H + 0.2C + 0.1X)',
-            style: GoogleFonts.outfit(fontSize: 12.5, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+            'Dynamic Trust Engine Update (0.4D + 0.3H + 0.2C + 0.1X)',
+            style: GoogleFonts.outfit(
+                fontSize: 12.5,
+                fontWeight: FontWeight.bold,
+                color: AppTheme.textPrimary),
           ),
           const SizedBox(height: 6),
           Container(
@@ -709,11 +1105,13 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
               physics: const BouncingScrollPhysics(),
               child: Row(
                 children: [
-                  _trustFormulaCol('PREVIOUS', isMalicious ? '100.0%' : '50.0%'),
+                  _trustFormulaCol(
+                      'PENALTY', '${_trustPenalty >= 0 ? "+" : ""}${_trustPenalty.toInt()}%',
+                      color: _trustPenalty < 0 ? AppTheme.error : AppTheme.safe),
                   const SizedBox(width: 20),
-                  _trustFormulaCol('PENALTY', '${_trustPenalty.toInt()}%', color: _trustPenalty < 0 ? AppTheme.error : AppTheme.safe),
-                  const SizedBox(width: 20),
-                  _trustFormulaCol('COMPOSITE TRUST', '${_resultingTrust.toStringAsFixed(1)}%', color: cardColor),
+                  _trustFormulaCol('COMPOSITE TRUST',
+                      '${_resultingTrust.toStringAsFixed(1)}%',
+                      color: cardColor),
                   const SizedBox(width: 20),
                   _trustFormulaCol('STATUS', _trustStatus, color: cardColor),
                 ],
@@ -723,60 +1121,59 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
 
           const SizedBox(height: 16),
 
-          // 🔹 Explainable AI (TreeSHAP Feature Attributions)
+          // TreeSHAP Feature Attributions
           Text(
-            'TreeSHAP Local Feature Attribution (Log-Odds Impact)',
-            style: GoogleFonts.outfit(fontSize: 12.5, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+            'TreeSHAP Local Feature Attribution (Positive = Risk ↑, Negative = Normal ↓)',
+            style: GoogleFonts.outfit(
+                fontSize: 12.5,
+                fontWeight: FontWeight.bold,
+                color: AppTheme.textPrimary),
           ),
+          const SizedBox(height: 8),
+          ..._buildAttributionRows(_shapAttributions, maxScale: 4.0),
+
+          const SizedBox(height: 14),
+
+          // LIME Local Feature Contributions
           Text(
-            'Mathematical attribution explaining why XGBoost made this classification:',
-            style: GoogleFonts.outfit(fontSize: 11, color: AppTheme.textSecondary),
+            'LIME Local Surrogate Contributions (dP/dX)',
+            style: GoogleFonts.outfit(
+                fontSize: 12.5,
+                fontWeight: FontWeight.bold,
+                color: AppTheme.textPrimary),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
+          ..._buildAttributionRows(_limeAttributions, maxScale: 0.75),
 
-          ..._shapAttributions.entries.map((entry) {
-            final val = entry.value;
-            final isPositive = val >= 0;
-            final absVal = val.abs();
-            final normWidth = (absVal / 8.0).clamp(0.05, 1.0);
+          const SizedBox(height: 14),
 
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4.0),
-              child: Row(
-                children: [
-                  Expanded(
-                    flex: 5,
-                    child: Text(entry.key, style: GoogleFonts.outfit(fontSize: 11.5, color: AppTheme.textPrimary)),
-                  ),
-                  Expanded(
-                    flex: 4,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: LinearProgressIndicator(
-                        value: normWidth,
-                        backgroundColor: AppTheme.secondarySurface,
-                        color: isPositive ? AppTheme.error : AppTheme.safe,
-                        minHeight: 8,
-                      ),
+          // Mandatory Academic XAI Disclaimer
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFF1E293B).withOpacity(0.06),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: AppTheme.border),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.info_outline_rounded,
+                    size: 16, color: AppTheme.textSecondary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _disclaimer,
+                    style: GoogleFonts.outfit(
+                      fontSize: 10.8,
+                      color: AppTheme.textSecondary,
+                      height: 1.35,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    width: 50,
-                    child: Text(
-                      '${isPositive ? "+" : ""}${val.toStringAsFixed(2)}',
-                      textAlign: TextAlign.right,
-                      style: GoogleFonts.outfit(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.bold,
-                        color: isPositive ? AppTheme.error : AppTheme.safe,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }),
+                ),
+              ],
+            ),
+          ),
 
           const SizedBox(height: 16),
 
@@ -789,10 +1186,183 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
               backgroundColor: const Color(0xFF0F172A),
               foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(vertical: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-              textStyle: GoogleFonts.outfit(fontSize: 12.5, fontWeight: FontWeight.bold),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8)),
+              textStyle: GoogleFonts.outfit(
+                  fontSize: 12.5, fontWeight: FontWeight.bold),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildAttributionRows(
+    Map<String, double> values, {
+    required double maxScale,
+  }) {
+    if (values.isEmpty) {
+      return [
+        Text(
+          'No feature weights returned yet.',
+          style:
+              GoogleFonts.outfit(fontSize: 11.5, color: AppTheme.textSecondary),
+        ),
+      ];
+    }
+
+    final sorted = values.entries.toList()
+      ..sort((a, b) => b.value.abs().compareTo(a.value.abs()));
+
+    return sorted.take(6).map((entry) {
+      final val = entry.value;
+      final isPositive = val >= 0;
+      final normWidth = (val.abs() / maxScale).clamp(0.05, 1.0).toDouble();
+
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4.0),
+        child: Row(
+          children: [
+            Expanded(
+              flex: 5,
+              child: Text(
+                entry.key,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.outfit(
+                    fontSize: 11.5, color: AppTheme.textPrimary),
+              ),
+            ),
+            Expanded(
+              flex: 4,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: normWidth,
+                  backgroundColor: AppTheme.secondarySurface,
+                  color: isPositive ? AppTheme.error : AppTheme.safe,
+                  minHeight: 8,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 54,
+              child: Text(
+                '${isPositive ? "+" : ""}${val.toStringAsFixed(3)}',
+                textAlign: TextAlign.right,
+                style: GoogleFonts.outfit(
+                  fontSize: 11.2,
+                  fontWeight: FontWeight.bold,
+                  color: isPositive ? AppTheme.error : AppTheme.safe,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }).toList();
+  }
+
+  Widget _buildPredictionHistoryCard() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  'Recent Prediction History',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.outfit(
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.primary),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '${_predictionHistory.length} records',
+                style: GoogleFonts.outfit(
+                    fontSize: 11, color: AppTheme.textSecondary),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (_predictionHistory.isEmpty)
+            Text(
+              'No inference records yet. Run an inference above to log predictions with timestamps.',
+              style: GoogleFonts.outfit(
+                  fontSize: 11.5, color: AppTheme.textSecondary),
+            )
+          else
+            ..._predictionHistory.take(8).map((item) {
+              final risk = item['risk_class']?.toString() ??
+                  item['prediction']?.toString() ??
+                  'Normal';
+              final color = _riskColor(risk);
+              final vid = item['vehicle_id']?.toString() ?? 'VEH';
+              final plate = item['license_plate']?.toString() ?? '';
+              final attack = item['attack_type']?.toString() ?? 'None';
+              final conf = (item['confidence'] as num?)?.toDouble() ?? 0.0;
+              final ts = item['timestamp']?.toString() ?? '';
+              final ood = item['is_ood'] == true;
+
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppTheme.secondarySurface,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: color.withOpacity(0.3)),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: color,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '$vid${plate.isNotEmpty ? " ($plate)" : ""} · $risk${ood ? " [OOD]" : ""}',
+                            style: GoogleFonts.outfit(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            '$attack · ${conf.toStringAsFixed(1)}% · $ts',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.outfit(
+                              fontSize: 10.5,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
         ],
       ),
     );
@@ -801,9 +1371,17 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
   Widget _trustFormulaCol(String label, String value, {Color? color}) {
     return Column(
       children: [
-        Text(value, style: GoogleFonts.outfit(fontSize: 13, fontWeight: FontWeight.bold, color: color ?? AppTheme.textPrimary)),
+        Text(value,
+            style: GoogleFonts.outfit(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: color ?? AppTheme.textPrimary)),
         const SizedBox(height: 2),
-        Text(label, style: GoogleFonts.outfit(fontSize: 9.5, fontWeight: FontWeight.bold, color: AppTheme.textSecondary)),
+        Text(label,
+            style: GoogleFonts.outfit(
+                fontSize: 9.5,
+                fontWeight: FontWeight.bold,
+                color: AppTheme.textSecondary)),
       ],
     );
   }

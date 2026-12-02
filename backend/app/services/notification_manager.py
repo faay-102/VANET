@@ -145,3 +145,19 @@ class NotificationManager:
         res = self.service.send_multicast_alert(tokens, title, body, data)
         self._log_history("all_users", title, body, "TRAFFIC", "MEDIUM")
         return res
+
+    def send_police_misbehavior_alert(
+        self,
+        report_id: str,
+        offender_id: str,
+        misbehavior_type: str,
+        location_desc: str,
+        assigned_unit: str = "POLICE_601"
+    ) -> Dict[str, Any]:
+        title, body, data = NotificationTemplates.get_police_misbehavior_alert(
+            report_id, offender_id, misbehavior_type, location_desc, assigned_unit
+        )
+        tokens = self.get_device_tokens()
+        res = self.service.send_multicast_alert(tokens, title, body, data)
+        self._log_history("police_command", title, body, "POLICE_DISPATCH", "CRITICAL")
+        return res

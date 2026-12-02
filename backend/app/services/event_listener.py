@@ -60,3 +60,22 @@ class VANETEventListener:
     def on_congestion_detected(self, road_id: str, detour_road: str) -> None:
         logger.info(f"[Event] Congestion alert triggered on edge: {road_id}")
         self.manager.send_traffic_alert(road_id, detour_road)
+
+    def on_police_notified(
+        self,
+        report_id: str,
+        offender_id: str,
+        misbehavior_type: str,
+        location_desc: str,
+        assigned_unit: str = "POLICE_601"
+    ) -> None:
+        logger.info(
+            f"[Event] Police notified ({assigned_unit}) about {misbehavior_type} by {offender_id}"
+        )
+        self.manager.send_police_misbehavior_alert(
+            report_id=report_id,
+            offender_id=offender_id,
+            misbehavior_type=misbehavior_type,
+            location_desc=location_desc,
+            assigned_unit=assigned_unit
+        )

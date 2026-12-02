@@ -3,73 +3,120 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:vanet_mobile/core/theme/theme.dart';
+import 'package:vanet_mobile/features/admin/dashboard/presentation/dashboard_provider.dart';
+import 'package:vanet_mobile/features/simulation/providers/simulation_provider.dart';
 
 final activeAlertFilterProvider = StateProvider<String>((ref) => 'All');
 
 class AlertsScreen extends ConsumerWidget {
   const AlertsScreen({super.key});
 
+  String _fmtTime(DateTime dt) {
+    final h = dt.hour.toString().padLeft(2, '0');
+    final m = dt.minute.toString().padLeft(2, '0');
+    return '$h:$m';
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final activeFilter = ref.watch(activeAlertFilterProvider);
+    final simState = ref.watch(simulationProvider);
+    final dashState = ref.watch(dashboardProvider);
 
-    // Mockup 4 standard alerts list + live state alerts
+    // 1. Live alerts from Sahiwal Simulation (Police Dispatches & Overlap Accidents)
+    final liveSimAlerts = <Map<String, dynamic>>[
+      ...simState.policeReports.map((r) => {
+            'id': r.id,
+            'title':
+                'Police Informed: Plate ${r.offenderPlate.isNotEmpty ? r.offenderPlate : r.offenderId} (${r.misbehaviorType})',
+            'time': _fmtTime(r.timestamp),
+            'subtitle':
+                'Roaming in ${r.areaName.isNotEmpty ? r.areaName : r.roadName} · Unit ${r.assignedUnit} (${r.status})',
+            'category': 'Police',
+            'type': 'police_dispatch',
+            'color': const Color(0xFF1D4ED8),
+            'icon': Icons.local_police_rounded,
+            'route': '/simulation',
+          }),
+      ...simState.accidentReports.map((a) => {
+            'id': a.id,
+            'title':
+                'Accident in ${a.areaName.isNotEmpty ? a.areaName : a.roadName}: Plates ${a.involvedPlates.isNotEmpty ? a.involvedPlates.join(" & ") : a.involvedVehicleIds.join(" & ")}',
+            'time': _fmtTime(a.timestamp),
+            'subtitle':
+                'Vehicles stopped on ${a.roadName} · GPS (${a.gpsLat.toStringAsFixed(4)}, ${a.gpsLng.toStringAsFixed(4)})',
+            'category': 'Traffic',
+            'type': 'accident',
+            'color': AppTheme.error,
+            'icon': Icons.car_crash_rounded,
+            'route': '/simulation',
+          }),
+    ];
+
+    // 2. Live alerts synced from FastAPI Backend via DashboardProvider
+    final liveBackendAlerts = dashState.alerts.map((a) {
+      final isEmerg = a.category == 'Emergency';
+      final isSec = a.category == 'Security';
+      return {
+        'id': a.id,
+        'title': a.title,
+        'time': _fmtTime(a.timestamp),
+        'subtitle': a.description,
+        'category': a.category,
+        'type': a.category.toLowerCase(),
+        'color': isSec
+            ? AppTheme.error
+            : (isEmerg ? const Color(0xFF2563EB) : AppTheme.primary),
+        'icon': isSec
+            ? Icons.shield_outlined
+            : (isEmerg
+                ? Icons.local_hospital_outlined
+                : Icons.traffic_rounded),
+        'route': isSec && a.vehicleId != null
+            ? '/driver/xai/${a.vehicleId}'
+            : '/emergency/route',
+      };
+    }).toList();
+
+    // Combined live Sahiwal stream (with baseline Sahiwal items if offline)
     final defaultAlerts = [
-      {
-        'id': 'ALT-101',
-        'title': 'Malicious vehicle detected',
-        'time': '10:24 AM',
-        'subtitle': 'Vehicle ID: V1023',
-        'category': 'Security',
-        'type': 'malicious',
-        'color': AppTheme.error,
-        'icon': Icons.shield_outlined,
-        'route': '/vehicles/V1023/explanation',
-      },
-      {
-        'id': 'ALT-102',
-        'title': 'Fake emergency message detected',
-        'time': '10:21 AM',
-        'subtitle': 'Vehicle ID: V2055',
-        'category': 'Security',
-        'type': 'fake_emergency',
-        'color': AppTheme.warning,
-        'icon': Icons.warning_amber_rounded,
-        'route': '/vehicles/V2055',
-      },
-      {
-        'id': 'ALT-103',
-        'title': 'Emergency vehicle approaching',
-        'time': '10:20 AM',
-        'subtitle': 'Ambulance • 1.2 km away',
-        'category': 'Emergency',
-        'type': 'emergency_approaching',
-        'color': const Color(0xFF2563EB),
-        'icon': Icons.local_hospital_outlined,
-        'route': '/emergency',
-      },
-      {
-        'id': 'ALT-104',
-        'title': 'Accident ahead',
-        'time': '10:18 AM',
-        'subtitle': 'Road A - Sector 12',
-        'category': 'Traffic',
-        'type': 'accident',
-        'color': AppTheme.primary,
-        'icon': Icons.warning_amber_rounded,
-        'route': '/alerts/accident',
-      },
-      {
-        'id': 'ALT-105',
-        'title': 'Heavy traffic ahead',
-        'time': '10:15 AM',
-        'subtitle': 'Road B - Sector 5',
-        'category': 'Traffic',
-        'type': 'traffic',
-        'color': AppTheme.primary,
-        'icon': Icons.traffic_rounded,
-        'route': '/emergency/route',
-      },
+      ...liveSimAlerts,
+      ...liveBackendAlerts,
+      if (liveBackendAlerts.isEmpty) ...[
+        {
+          'id': 'SLW-101',
+          'title': 'Malicious vehicle roaming (Plate SLW-7745)',
+          'time': '10:24 AM',
+          'subtitle': 'Vehicle VEH_305 · COMSATS / Stadium Chowk, Sahiwal',
+          'category': 'Security',
+          'type': 'malicious',
+          'color': AppTheme.error,
+          'icon': Icons.shield_outlined,
+          'route': '/driver/xai/VEH-404',
+        },
+        {
+          'id': 'SLW-102',
+          'title': 'Rescue 1122 Ambulance Corridor Active',
+          'time': '10:20 AM',
+          'subtitle': 'AMB-SLW-1122 · High Street → DHQ Hospital Sahiwal',
+          'category': 'Emergency',
+          'type': 'emergency_approaching',
+          'color': const Color(0xFF2563EB),
+          'icon': Icons.local_hospital_outlined,
+          'route': '/emergency/route',
+        },
+        {
+          'id': 'SLW-103',
+          'title': 'Accident Blockage on Farid Town Road',
+          'time': '10:18 AM',
+          'subtitle': 'Sahiwal Corridor · Dijkstra detour via Stadium Chowk',
+          'category': 'Traffic',
+          'type': 'accident',
+          'color': AppTheme.primary,
+          'icon': Icons.warning_amber_rounded,
+          'route': '/emergency/route',
+        },
+      ],
     ];
 
     // Filter alerts based on chip selection
@@ -121,11 +168,13 @@ class AlertsScreen extends ConsumerWidget {
             child: Row(
               children: [
                 _buildFilterChip(ref, 'All', activeFilter),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 _buildFilterChip(ref, 'Security', activeFilter),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
+                _buildFilterChip(ref, 'Police', activeFilter),
+                const SizedBox(width: 6),
                 _buildFilterChip(ref, 'Emergency', activeFilter),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 _buildFilterChip(ref, 'Traffic', activeFilter),
               ],
             ),

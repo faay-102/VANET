@@ -10,6 +10,7 @@ from app.routes.reports import router as reports_router
 from app.routes.analytics import router as analytics_router
 from app.routes.health import router as health_router
 from app.routes.alerts import router as alerts_router
+from app.routes.simulation import router as simulation_router
 
 api_router = APIRouter()
 
@@ -29,3 +30,4 @@ api_router.include_router(routing_router, prefix="/routing", tags=["Routing & Ac
 api_router.include_router(reports_router, prefix="/reports", tags=["Reports"])
 api_router.include_router(analytics_router, prefix="/analytics", tags=["Analytics"])
 api_router.include_router(alerts_router, prefix="/notifications", tags=["Notifications"])
+api_router.include_router(simulation_router, prefix="/simulation", tags=["V2V Simulation & Police"])

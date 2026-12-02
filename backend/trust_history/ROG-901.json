@@ -1,0 +1,72 @@
+{
+  "vehicle_id": "ROG-901",
+  "prediction_history": [
+    1
+  ],
+  "attack_history": [
+    "Position Spoofing (EventualStop)"
+  ],
+  "attack_events": [
+    {
+      "attack_type": "Position Spoofing (EventualStop)",
+      "timestamp": "2026-12-02T09:48:12.988208"
+    }
+  ],
+  "trust_history": [
+    90.0
+  ],
+  "audit_log": [
+    {
+      "id": "01e67eb1-deea-4609-9526-00e78e80c71b",
+      "timestamp": "2026-12-02T09:48:12.987921",
+      "previous_score": 100.0,
+      "current_score": 90.0,
+      "delta": -10.0,
+      "trust_status": "Trusted",
+      "risk_class": "Malicious",
+      "attack_type": "Position Spoofing (EventualStop)",
+      "confidence": 99.7,
+      "is_uncertain": true,
+      "time_decay_factor": 1.0,
+      "factors": {
+        "direct_observation": 47.58,
+        "historical_behavior": 90.0,
+        "communication_consistency": 100.0,
+        "xai_confidence": 99.36
+      },
+      "weights": {
+        "direct_observation": 0.4,
+        "historical_behavior": 0.3,
+        "communication_consistency": 0.2,
+        "xai_confidence": 0.1
+      },
+      "reason": "Uncertain/borderline anomaly (Position Spoofing (EventualStop), 99.7% conf). Capped cautious penalty applied (-10.0) to avoid over-penalization."
+    }
+  ],
+  "message_history": [
+    {
+      "pos_x1": 258.0,
+      "pos_y1": 89.72222222222209,
+      "spd_x1": 1.258664765790335e-15,
+      "spd_y1": 20.555555555555554,
+      "pos_x2": 258.0,
+      "pos_y2": 89.72222222222209,
+      "spd_x2": 1.258664765790335e-15,
+      "spd_y2": 20.555555555555554,
+      "speed_mag1": 20.555555555555554,
+      "speed_mag2": 20.555555555555554,
+      "delta_t": 1.0,
+      "delta_pos_x": 0.0,
+      "delta_pos_y": 0.0,
+      "delta_pos_magnitude": 0.0,
+      "delta_spd_x": 0.0,
+      "delta_spd_y": 0.0,
+      "delta_spd_magnitude": 0.0,
+      "acceleration_magnitude": 0.0,
+      "heading_angle1": 1.5707963267948966,
+      "heading_angle2": 1.5707963267948966,
+      "pos_residual": 20.555555555555554
+    }
+  ],
+  "normal_run_duration": 0
+}

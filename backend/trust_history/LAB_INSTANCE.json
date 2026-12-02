@@ -1,15 +1,67 @@
 {
     "vehicle_id": "LAB_INSTANCE",
     "prediction_history": [
+        1,
+        1,
         1
     ],
     "attack_history": [
+        "EventualStop (Position Falsification)",
+        "EventualStop (Position Falsification)",
         "EventualStop (Position Falsification)"
     ],
     "trust_history": [
-        71.0
+        71.0,
+        57.8,
+        50.0
     ],
     "message_history": [
+        {
+            "pos_x1": 2328.19,
+            "pos_y1": 5564.23,
+            "spd_x1": 8.17,
+            "spd_y1": -2.05,
+            "pos_x2": 2328.19,
+            "pos_y2": 5564.23,
+            "spd_x2": 10.38,
+            "spd_y2": -2.46,
+            "speed_mag1": 8.42,
+            "speed_mag2": 10.38,
+            "delta_t": 1.0,
+            "delta_pos_x": 0.0,
+            "delta_pos_y": 0.0,
+            "delta_pos_magnitude": 0.0,
+            "delta_spd_x": 1.96,
+            "delta_spd_y": -0.4,
+            "delta_spd_magnitude": 1.96,
+            "acceleration_magnitude": 1.96,
+            "heading_angle1": -0.24,
+            "heading_angle2": -0.23,
+            "pos_residual": 8.43
+        },
+        {
+            "pos_x1": 2328.19,
+            "pos_y1": 5564.23,
+            "spd_x1": 8.17,
+            "spd_y1": -2.05,
+            "pos_x2": 2328.19,
+            "pos_y2": 5564.23,
+            "spd_x2": 10.38,
+            "spd_y2": -2.46,
+            "speed_mag1": 8.42,
+            "speed_mag2": 10.38,
+            "delta_t": 1.0,
+            "delta_pos_x": 0.0,
+            "delta_pos_y": 0.0,
+            "delta_pos_magnitude": 0.0,
+            "delta_spd_x": 1.96,
+            "delta_spd_y": -0.4,
+            "delta_spd_magnitude": 1.96,
+            "acceleration_magnitude": 1.96,
+            "heading_angle1": -0.24,
+            "heading_angle2": -0.23,
+            "pos_residual": 8.43
+        },
         {
             "pos_x1": 2328.19,
             "pos_y1": 5564.23,

@@ -107,3 +107,27 @@ class NotificationTemplates:
             "priority": "MEDIUM"
         }
         return title, body, data
+
+    @staticmethod
+    def get_police_misbehavior_alert(
+        report_id: str,
+        offender_id: str,
+        misbehavior_type: str,
+        location_desc: str,
+        assigned_unit: str
+    ) -> Tuple[str, str, Dict[str, str]]:
+        title = f"Police Dispatch: {misbehavior_type}"
+        body = (
+            f"Report {report_id}: Vehicle {offender_id} flagged for {misbehavior_type} "
+            f"at {location_desc}. Unit {assigned_unit} dispatched."
+        )
+        data = {
+            "notification_type": "POLICE_DISPATCH",
+            "report_id": report_id,
+            "offender_id": offender_id,
+            "misbehavior_type": misbehavior_type,
+            "location": location_desc,
+            "assigned_unit": assigned_unit,
+            "priority": "CRITICAL"
+        }
+        return title, body, data

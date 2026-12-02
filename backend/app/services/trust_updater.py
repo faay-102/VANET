@@ -1,15 +1,19 @@
-from app.services.trust_config import TRUSTED_THRESHOLD, SUSPICIOUS_THRESHOLD
+from typing import Optional
+from app.services.trust_config import TrustScoringConfig, get_trust_config
+
 
 class TrustUpdater:
     """
-    Updates classification status tags based on final composite trust scores.
+    Maps composite trust scores (0..100) into configurable trust categories:
+    Trusted, Suspicious, or Untrusted.
     """
+
     @staticmethod
-    def resolve_status(score: float) -> str:
-        """Maps trust scores into vehicle status tags."""
-        if score >= TRUSTED_THRESHOLD:
-            return "Trusted Vehicle"
-        elif score >= SUSPICIOUS_THRESHOLD:
-            return "Suspicious Vehicle"
-        else:
-            return "Untrusted Vehicle"
+    def resolve_status(score: float, config: Optional[TrustScoringConfig] = None) -> str:
+        """Maps trust scores into canonical vehicle status categories."""
+        cfg = config or get_trust_config()
+        if score >= cfg.trusted_threshold:
+            return "Trusted"
+        if score >= cfg.suspicious_threshold:
+            return "Suspicious"
+        return "Untrusted"

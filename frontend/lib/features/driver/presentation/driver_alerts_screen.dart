@@ -124,7 +124,9 @@ class DriverAlertsScreen extends ConsumerWidget {
                         spacing: 8,
                         runSpacing: 6,
                         children: [
-                          if (alert.vehicleId != null && alert.vehicleId!.startsWith('V'))
+                          if (alert.vehicleId != null &&
+                              alert.vehicleId!.isNotEmpty &&
+                              alert.vehicleId != 'GLOBAL')
                             TextButton.icon(
                               icon: const Icon(Icons.psychology_rounded, size: 16),
                               label: Text('Explain AI Detection', style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 11.5)),
@@ -134,7 +136,25 @@ class DriverAlertsScreen extends ConsumerWidget {
                             style: OutlinedButton.styleFrom(
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                             ),
-                            onPressed: () => notifier.dismissAlert(alert.id),
+                            onPressed: () {
+                              notifier.dismissAlert(alert.id);
+                              ScaffoldMessenger.of(context)
+                                ..hideCurrentSnackBar()
+                                ..showSnackBar(
+                                  SnackBar(
+                                    backgroundColor: AppTheme.safe,
+                                    behavior: SnackBarBehavior.floating,
+                                    duration: const Duration(seconds: 2),
+                                    content: Text(
+                                      'Alert acknowledged: ${alert.title}',
+                                      style: GoogleFonts.outfit(
+                                        fontWeight: FontWeight.w600,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                );
+                            },
                             child: Text('Acknowledge', style: GoogleFonts.outfit(fontSize: 11)),
                           ),
                         ],

@@ -4,9 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:vanet_mobile/core/theme/theme.dart';
-import 'package:vanet_mobile/features/driver/presentation/driver_provider.dart';
-import 'package:vanet_mobile/models/vehicle_model.dart';
+import 'package:vanet_mobile/features/simulation/models/simulation_models.dart';
+import 'package:vanet_mobile/features/simulation/providers/simulation_provider.dart';
 
+/// Live 300m Situational Awareness Radar & Geodesic Peer List synced to Sahiwal Simulation.
 class NearbyVehiclesScreen extends ConsumerStatefulWidget {
   const NearbyVehiclesScreen({super.key});
 
@@ -18,7 +19,7 @@ class NearbyVehiclesScreen extends ConsumerStatefulWidget {
 class _NearbyVehiclesScreenState extends ConsumerState<NearbyVehiclesScreen>
     with SingleTickerProviderStateMixin {
   late AnimationController _radarController;
-  String _filter = 'ALL'; // ALL, THREATS, EMERGENCY, TRUSTED
+  String _filter = 'ALL'; // ALL, V2V_50M, THREATS, EMERGENCY, TRUSTED
 
   @override
   void initState() {
@@ -37,16 +38,31 @@ class _NearbyVehiclesScreenState extends ConsumerState<NearbyVehiclesScreen>
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(driverProvider);
-    final allVehicles = state.nearbyVehicles;
+    final sim = ref.watch(simulationProvider);
+    final ego = sim.selectedVehicle;
 
-    final filtered = allVehicles.where((v) {
+    final List<(SimVehicle, double)> peersWithDist = [];
+    for (final v in sim.vehicles) {
+      if (v.id == ego.id) continue;
+      final d = sim.mapPreset.geodesicDistanceMeters(ego.position, v.position);
+      if (d <= 300.0) {
+        peersWithDist.add((v, d));
+      }
+    }
+    peersWithDist.sort((a, b) => a.$2.compareTo(b.$2));
+
+    final v2v50Count = peersWithDist.where((p) => p.$2 <= 50.0).length;
+
+    final filtered = peersWithDist.where((entry) {
+      final v = entry.$1;
+      final d = entry.$2;
+      if (_filter == 'V2V_50M') return d <= 50.0;
       if (_filter == 'THREATS') {
-        return v.trustStatus == 'Untrusted' || v.trustStatus == 'Suspicious';
+        return v.isAttacking || v.role == 'rogue' || v.trustScore < 80.0;
       }
       if (_filter == 'EMERGENCY') return v.isEmergency;
       if (_filter == 'TRUSTED') {
-        return v.trustStatus == 'Trusted' && !v.isEmergency;
+        return v.trustScore >= 80.0 && !v.isEmergency && !v.isAttacking;
       }
       return true;
     }).toList();
@@ -60,7 +76,7 @@ class _NearbyVehiclesScreenState extends ConsumerState<NearbyVehiclesScreen>
         centerTitle: true,
         automaticallyImplyLeading: false,
         title: Text(
-          'Nearby Vehicles',
+          'Nearby Vehicles (${ego.id})',
           style: GoogleFonts.outfit(
             fontSize: 18,
             fontWeight: FontWeight.bold,
@@ -71,20 +87,13 @@ class _NearbyVehiclesScreenState extends ConsumerState<NearbyVehiclesScreen>
       body: ListView(
         padding: const EdgeInsets.all(16.0),
         children: [
-          // 🔹 Live Animated V2V Radar Scope Card
+          // Live Geodesic 300m / 50m V2V Radar Scope
           Container(
-            height: 195,
+            height: 205,
             decoration: BoxDecoration(
               color: const Color(0xFF0F172A),
               borderRadius: BorderRadius.circular(18),
               border: Border.all(color: const Color(0xFF1E293B), width: 1.5),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.12),
-                  blurRadius: 14,
-                  offset: const Offset(0, 6),
-                ),
-              ],
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(18),
@@ -93,10 +102,11 @@ class _NearbyVehiclesScreenState extends ConsumerState<NearbyVehiclesScreen>
                   AnimatedBuilder(
                     animation: _radarController,
                     builder: (_, __) => CustomPaint(
-                      size: const Size(double.infinity, 195),
-                      painter: _V2VRadarScopePainter(
+                      size: const Size(double.infinity, 205),
+                      painter: _LiveGeodesicRadarPainter(
                         sweep: _radarController.value,
-                        vehicles: allVehicles,
+                        ego: ego,
+                        peers: peersWithDist,
                       ),
                     ),
                   ),
@@ -115,10 +125,10 @@ class _NearbyVehiclesScreenState extends ConsumerState<NearbyVehiclesScreen>
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          '300m V2V Radar · ${allVehicles.length} Nodes',
+                          '300m Radar · $v2v50Count in 50m V2V · ${peersWithDist.length} Total',
                           style: GoogleFonts.outfit(
                             color: Colors.white,
-                            fontSize: 12,
+                            fontSize: 11.5,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -132,12 +142,12 @@ class _NearbyVehiclesScreenState extends ConsumerState<NearbyVehiclesScreen>
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        _legendDot('Safe', const Color(0xFF10B981)),
-                        const SizedBox(width: 14),
+                        _legendDot('Trusted', const Color(0xFF10B981)),
+                        const SizedBox(width: 12),
                         _legendDot('Suspicious', const Color(0xFFF59E0B)),
-                        const SizedBox(width: 14),
+                        const SizedBox(width: 12),
                         _legendDot('Malicious', const Color(0xFFEF4444)),
-                        const SizedBox(width: 14),
+                        const SizedBox(width: 12),
                         _legendDot('Emergency', const Color(0xFF38BDF8)),
                       ],
                     ),
@@ -149,12 +159,13 @@ class _NearbyVehiclesScreenState extends ConsumerState<NearbyVehiclesScreen>
 
           const SizedBox(height: 14),
 
-          // 🔹 Interactive Filter Pills
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                _filterChip('ALL', 'All (${allVehicles.length})'),
+                _filterChip('ALL', 'All 300m (${peersWithDist.length})'),
+                const SizedBox(width: 8),
+                _filterChip('V2V_50M', '50m V2V ($v2v50Count)'),
                 const SizedBox(width: 8),
                 _filterChip('THREATS', 'Threats'),
                 const SizedBox(width: 8),
@@ -168,77 +179,87 @@ class _NearbyVehiclesScreenState extends ConsumerState<NearbyVehiclesScreen>
           const SizedBox(height: 14),
 
           Text(
-            'Detected Vehicles',
+            'Live Geodesic Peers Around ${ego.id} [${ego.licensePlate}]',
             style: GoogleFonts.outfit(
               fontWeight: FontWeight.bold,
-              fontSize: 15,
+              fontSize: 14.5,
               color: AppTheme.primary,
             ),
           ),
           const SizedBox(height: 10),
 
-          ...filtered.map((vehicle) => _buildVehicleCard(context, vehicle)),
+          if (filtered.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppTheme.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppTheme.border),
+              ),
+              child: Text(
+                'No matching vehicles in range right now.',
+                style: GoogleFonts.outfit(
+                    fontSize: 12, color: AppTheme.textSecondary),
+              ),
+            )
+          else
+            ...filtered.map((entry) =>
+                _buildVehicleCard(context, entry.$1, entry.$2)),
         ],
       ),
     );
   }
 
-  Widget _buildVehicleCard(BuildContext context, VehicleModel vehicle) {
-    final isUntrusted = vehicle.trustStatus == 'Untrusted';
-    final isSuspicious = vehicle.trustStatus == 'Suspicious';
+  Widget _buildVehicleCard(
+      BuildContext context, SimVehicle vehicle, double distanceMeters) {
+    final isMalicious = vehicle.isAttacking || vehicle.trustScore < 40.0;
+    final isSuspicious = !isMalicious && vehicle.trustScore < 80.0;
     final isEmergency = vehicle.isEmergency;
+    final in50m = distanceMeters <= 50.0;
 
     final Color statusColor = isEmergency
         ? const Color(0xFF0284C7)
-        : (isUntrusted
+        : (isMalicious
             ? AppTheme.error
             : (isSuspicious ? const Color(0xFFD97706) : AppTheme.safe));
 
     final String statusLabel = isEmergency
-        ? 'EMERGENCY'
-        : (isUntrusted
+        ? (vehicle.emergencyCredentialVerified ? 'VERIFIED EMG' : 'UNVERIFIED')
+        : (isMalicious
             ? 'MALICIOUS'
             : (isSuspicious ? 'SUSPICIOUS' : 'TRUSTED'));
 
-    final double pct =
-        vehicle.trustScore <= 1.0 ? vehicle.trustScore : vehicle.trustScore / 100.0;
-
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(15),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppTheme.surface,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: statusColor.withOpacity(0.35),
-          width: (isUntrusted || isEmergency) ? 1.5 : 1.0,
+          color: statusColor.withOpacity(0.38),
+          width: (isMalicious || isEmergency) ? 1.5 : 1.0,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.03),
-            blurRadius: 8,
-            offset: const Offset(0, 3),
-          ),
-        ],
       ),
       child: Column(
         children: [
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.all(9),
                 decoration: BoxDecoration(
                   color: statusColor.withOpacity(0.12),
-                  borderRadius: BorderRadius.circular(11),
+                  borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(
                   isEmergency
-                      ? Icons.local_hospital_rounded
-                      : (isUntrusted || isSuspicious
+                      ? (vehicle.role == 'police'
+                          ? Icons.local_police_rounded
+                          : Icons.local_hospital_rounded)
+                      : (isMalicious || isSuspicious
                           ? Icons.warning_amber_rounded
                           : Icons.directions_car_rounded),
                   color: statusColor,
-                  size: 22,
+                  size: 21,
                 ),
               ),
               const SizedBox(width: 12),
@@ -246,20 +267,22 @@ class _NearbyVehiclesScreenState extends ConsumerState<NearbyVehiclesScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
-                          vehicle.id,
+                          '${vehicle.id} [${vehicle.licensePlate}]',
                           style: GoogleFonts.outfit(
                             fontWeight: FontWeight.bold,
-                            fontSize: 15,
+                            fontSize: 13.5,
                             color: AppTheme.textPrimary,
                           ),
                         ),
-                        const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 7, vertical: 2),
+                              horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
                             color: statusColor.withOpacity(0.14),
                             borderRadius: BorderRadius.circular(6),
@@ -268,19 +291,36 @@ class _NearbyVehiclesScreenState extends ConsumerState<NearbyVehiclesScreen>
                             statusLabel,
                             style: GoogleFonts.outfit(
                               color: statusColor,
-                              fontSize: 9.5,
+                              fontSize: 9.2,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
                         ),
+                        if (in50m)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF10B981).withOpacity(0.15),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              '50m V2V LINK',
+                              style: GoogleFonts.outfit(
+                                color: const Color(0xFF047857),
+                                fontSize: 9,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      '${vehicle.speed.toInt()} km/h · Heading ${vehicle.direction}${vehicle.attackType != 'None' ? ' · ${vehicle.attackType}' : ''}',
+                      '${distanceMeters.toStringAsFixed(1)}m · ${vehicle.currentSpeedKmh.round()} km/h · Hdg ${vehicle.headingDeg.round()}° ${vehicle.compassDir}${vehicle.attackType != "None" ? " · ${vehicle.attackType}" : ""}',
                       style: GoogleFonts.outfit(
                         color: AppTheme.textSecondary,
-                        fontSize: 11.5,
+                        fontSize: 11.2,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -290,9 +330,7 @@ class _NearbyVehiclesScreenState extends ConsumerState<NearbyVehiclesScreen>
               ),
             ],
           ),
-          const SizedBox(height: 12),
-
-          // Trust Progress Bar + Action Row
+          const SizedBox(height: 10),
           Row(
             children: [
               Expanded(
@@ -303,19 +341,16 @@ class _NearbyVehiclesScreenState extends ConsumerState<NearbyVehiclesScreen>
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          'Trust Score',
+                          'Dynamic Trust',
                           style: GoogleFonts.outfit(
-                            fontSize: 11,
-                            color: AppTheme.textSecondary,
-                          ),
+                              fontSize: 11, color: AppTheme.textSecondary),
                         ),
                         Text(
-                          '${(pct * 100).toInt()}%',
+                          '${vehicle.trustScore.toStringAsFixed(0)}%',
                           style: GoogleFonts.outfit(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.bold,
-                            color: statusColor,
-                          ),
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.bold,
+                              color: statusColor),
                         ),
                       ],
                     ),
@@ -323,7 +358,9 @@ class _NearbyVehiclesScreenState extends ConsumerState<NearbyVehiclesScreen>
                     ClipRRect(
                       borderRadius: BorderRadius.circular(5),
                       child: LinearProgressIndicator(
-                        value: pct.clamp(0.0, 1.0),
+                        value: (vehicle.trustScore / 100.0)
+                            .clamp(0.0, 1.0)
+                            .toDouble(),
                         minHeight: 6,
                         backgroundColor: AppTheme.border.withOpacity(0.5),
                         valueColor: AlwaysStoppedAnimation<Color>(statusColor),
@@ -332,8 +369,7 @@ class _NearbyVehiclesScreenState extends ConsumerState<NearbyVehiclesScreen>
                   ],
                 ),
               ),
-              const SizedBox(width: 14),
-              // View AI Reason available on EVERY vehicle!
+              const SizedBox(width: 12),
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
                   foregroundColor: statusColor,
@@ -345,9 +381,9 @@ class _NearbyVehiclesScreenState extends ConsumerState<NearbyVehiclesScreen>
                 ),
                 icon: const Icon(Icons.psychology_rounded, size: 15),
                 label: Text(
-                  'View AI Reason',
+                  'Explain AI',
                   style: GoogleFonts.outfit(
-                      fontSize: 11.5, fontWeight: FontWeight.bold),
+                      fontSize: 11.2, fontWeight: FontWeight.bold),
                 ),
                 onPressed: () => context.push('/driver/xai/${vehicle.id}'),
               ),
@@ -365,7 +401,7 @@ class _NearbyVehiclesScreenState extends ConsumerState<NearbyVehiclesScreen>
       borderRadius: BorderRadius.circular(20),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
         decoration: BoxDecoration(
           color: selected ? AppTheme.primary : AppTheme.surface,
           borderRadius: BorderRadius.circular(20),
@@ -375,7 +411,7 @@ class _NearbyVehiclesScreenState extends ConsumerState<NearbyVehiclesScreen>
         child: Text(
           label,
           style: GoogleFonts.outfit(
-            fontSize: 12,
+            fontSize: 11.5,
             fontWeight: FontWeight.bold,
             color: selected ? Colors.white : AppTheme.textSecondary,
           ),
@@ -407,33 +443,45 @@ class _NearbyVehiclesScreenState extends ConsumerState<NearbyVehiclesScreen>
   }
 }
 
-class _V2VRadarScopePainter extends CustomPainter {
+class _LiveGeodesicRadarPainter extends CustomPainter {
   final double sweep;
-  final List<VehicleModel> vehicles;
+  final SimVehicle ego;
+  final List<(SimVehicle, double)> peers;
 
-  _V2VRadarScopePainter({required this.sweep, required this.vehicles});
+  _LiveGeodesicRadarPainter({
+    required this.sweep,
+    required this.ego,
+    required this.peers,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width * 0.5, size.height * 0.50);
-    final maxR = math.min(size.width, size.height) * 0.38;
+    final maxR = math.min(size.width, size.height) * 0.39;
 
-    // Concentric range rings
     final ringPaint = Paint()
-      ..color = const Color(0xFF38BDF8).withOpacity(0.18)
+      ..color = const Color(0xFF38BDF8).withOpacity(0.20)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.0;
-    for (final factor in [0.35, 0.68, 1.0]) {
+    for (final factor in [0.55, 1.0]) {
       canvas.drawCircle(center, maxR * factor, ringPaint);
     }
 
-    // Crosshairs
+    // 50m V2V inner boundary ring
+    canvas.drawCircle(
+      center,
+      maxR * 0.28,
+      Paint()
+        ..color = const Color(0xFF10B981).withOpacity(0.65)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5,
+    );
+
     canvas.drawLine(Offset(center.dx - maxR, center.dy),
         Offset(center.dx + maxR, center.dy), ringPaint);
     canvas.drawLine(Offset(center.dx, center.dy - maxR),
         Offset(center.dx, center.dy + maxR), ringPaint);
 
-    // Rotating Radar Sweep Beam
     final angle = sweep * 2.0 * math.pi;
     final sweepPaint = Paint()
       ..shader = SweepGradient(
@@ -441,53 +489,51 @@ class _V2VRadarScopePainter extends CustomPainter {
         endAngle: math.pi * 0.45,
         colors: [
           const Color(0xFF10B981).withOpacity(0.0),
-          const Color(0xFF10B981).withOpacity(0.32),
+          const Color(0xFF10B981).withOpacity(0.30),
         ],
         transform: GradientRotation(angle),
       ).createShader(Rect.fromCircle(center: center, radius: maxR));
     canvas.drawCircle(center, maxR, sweepPaint);
 
-    // Ego / Host Center Dot
-    canvas.drawCircle(center, 6.0, Paint()..color = const Color(0xFF7C3AED));
+    // Ego center blip
+    canvas.drawCircle(center, 5.5, Paint()..color = const Color(0xFF7C3AED));
     canvas.drawCircle(
       center,
-      6.0,
+      5.5,
       Paint()
         ..color = Colors.white
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.5,
     );
 
-    // Nearby Vehicle Blips
-    final offsets = [
-      Offset(-maxR * 0.62, -maxR * 0.42),
-      Offset(maxR * 0.55, -maxR * 0.35),
-      Offset(maxR * 0.30, maxR * 0.58),
-      Offset(-maxR * 0.52, maxR * 0.38),
-    ];
-
-    for (int i = 0; i < vehicles.length && i < offsets.length; i++) {
-      final v = vehicles[i];
-      final pos = center + offsets[i];
+    // Plot ACTUAL relative positions scaled to 300m!
+    for (final entry in peers) {
+      final v = entry.$1;
+      final dx = (v.position.dx - ego.position.dx).clamp(-290.0, 290.0).toDouble();
+      final dy = (v.position.dy - ego.position.dy).clamp(-290.0, 290.0).toDouble();
+      final pos = Offset(
+        center.dx + (dx / 300.0) * maxR,
+        center.dy + (dy / 300.0) * maxR,
+      );
       final color = v.isEmergency
           ? const Color(0xFF38BDF8)
-          : (v.trustStatus == 'Untrusted'
+          : (v.isAttacking || v.trustScore < 40
               ? const Color(0xFFEF4444)
-              : (v.trustStatus == 'Suspicious'
+              : (v.trustScore < 80
                   ? const Color(0xFFF59E0B)
                   : const Color(0xFF10B981)));
 
       canvas.drawCircle(
         pos,
-        9.0,
+        8.5,
         Paint()
           ..color = color.withOpacity(0.35)
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
       );
-      canvas.drawCircle(pos, 4.8, Paint()..color = color);
+      canvas.drawCircle(pos, 4.5, Paint()..color = color);
     }
   }
 
   @override
-  bool shouldRepaint(covariant _V2VRadarScopePainter oldDelegate) => true;
+  bool shouldRepaint(covariant _LiveGeodesicRadarPainter oldDelegate) => true;
 }

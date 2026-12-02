@@ -1,68 +1,75 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:vanet_mobile/core/theme/theme.dart';
+import 'package:vanet_mobile/features/admin/dashboard/presentation/dashboard_provider.dart';
+import 'package:vanet_mobile/features/driver/presentation/driver_provider.dart';
+import 'package:vanet_mobile/features/simulation/providers/simulation_provider.dart';
+import 'package:vanet_mobile/models/alert_model.dart';
 
-class DriverHazardsScreen extends StatefulWidget {
+/// Live Sahiwal Accident & Road Hazards Feed wired to OBB-SAT collisions & V2I alerts.
+class DriverHazardsScreen extends ConsumerStatefulWidget {
   const DriverHazardsScreen({super.key});
 
   @override
-  State<DriverHazardsScreen> createState() => _DriverHazardsScreenState();
+  ConsumerState<DriverHazardsScreen> createState() =>
+      _DriverHazardsScreenState();
 }
 
-class _DriverHazardsScreenState extends State<DriverHazardsScreen> {
+class _DriverHazardsScreenState extends ConsumerState<DriverHazardsScreen> {
   String _selectedFilter = 'ALL';
+  final Set<String> _dismissedIds = {};
+  final List<Map<String, dynamic>> _driverReported = [];
 
-  final List<Map<String, dynamic>> _hazards = [
-    {
-      'id': 'H-1',
-      'title': 'Sudden Braking Warning',
-      'location': '150m Ahead · Road Segment A-B',
-      'severity': 'CRITICAL',
-      'color': AppTheme.error,
-      'icon': Icons.car_crash_rounded,
-      'description':
-          'Lead vehicle #V4091 triggered Emergency Electronic Brake Light (EEBL). Reduce speed immediately.',
-      'time': 'Just now',
-      'hasDetour': false,
-    },
-    {
-      'id': 'H-2',
-      'title': 'Multi-Vehicle Blockage (ROAD_DC)',
-      'location': '1.2 km Ahead · Road Segment D-C',
-      'severity': 'CRITICAL',
-      'color': AppTheme.error,
-      'icon': Icons.block_rounded,
-      'description':
-          'Segment ROAD_DC obstructed. Dijkstra detour route active via A → B → C → F.',
-      'time': '2 mins ago',
-      'hasDetour': true,
-    },
-    {
-      'id': 'H-3',
-      'title': 'Slippery Road Surface (RSU-04)',
-      'location': '400m Ahead · Corridor Node C',
-      'severity': 'WARNING',
-      'color': const Color(0xFFD97706),
-      'icon': Icons.water_drop_rounded,
-      'description':
-          'Roadside Unit #04 detected low traction surface. Recommended speed: < 40 km/h.',
-      'time': '5 mins ago',
-      'hasDetour': false,
-    },
-  ];
+  Future<void> _reportLiveHazard() async {
+    final sim = ref.read(simulationProvider);
+    final ego = sim.selectedVehicle;
+    final (lat, lng) = sim.mapPreset.metersToGps(ego.position);
+    final road = sim.mapPreset.nearestRoadName(ego.position);
+    final area = sim.mapPreset.nearestAreaName(ego.position);
+    final id = 'HAZ-${DateTime.now().millisecondsSinceEpoch % 10000}';
 
-  void _reportLiveHazard() {
+    final api = ref.read(vanetApiServiceProvider);
+    await api.postAccidentReport(
+      accidentId: id,
+      involvedVehicles: [ego.id],
+      involvedPlates: [ego.licensePlate],
+      involvedSpeedsKmh: {ego.id: ego.currentSpeedKmh},
+      gpsLat: lat,
+      gpsLng: lng,
+      roadName: road,
+      areaName: area,
+      severity: 'High',
+      notifiedVehiclesCount: sim.vehicles.length,
+      policeNotified: true,
+    );
+
+    ref.read(driverProvider.notifier).addLiveAlert(
+          AlertModel(
+            id: id,
+            category: 'Traffic',
+            title: 'Driver-Reported Hazard on $road',
+            description:
+                '${ego.id} (${ego.licensePlate}) reported road obstruction in $area (${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)}).',
+            timestamp: DateTime.now(),
+            severity: 'High',
+            vehicleId: ego.id,
+          ),
+        );
+
+    if (!mounted) return;
     setState(() {
-      _hazards.insert(0, {
-        'id': 'H-${DateTime.now().millisecondsSinceEpoch % 1000}',
-        'title': 'Driver-Reported Road Blockage',
-        'location': '300m Ahead · Junction Node B',
-        'severity': 'CRITICAL',
-        'color': AppTheme.error,
+      _driverReported.insert(0, {
+        'id': id,
+        'title': 'Driver-Reported Hazard ($road)',
+        'location':
+            '$area · GPS ${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)}',
+        'severity': 'WARNING',
+        'color': const Color(0xFFD97706),
         'icon': Icons.warning_amber_rounded,
         'description':
-            'Live V2X hazard broadcast sent to nearby vehicles & RSU network for instant rerouting.',
+            'Reported by ${ego.id} [${ego.licensePlate}] and synced to FastAPI /api/v1/simulation/accident-report.',
         'time': 'Just now',
         'hasDetour': true,
       });
@@ -72,18 +79,61 @@ class _DriverHazardsScreenState extends State<DriverHazardsScreen> {
       SnackBar(
         backgroundColor: AppTheme.primary,
         content: Text(
-          'V2X Hazard Broadcast sent to surrounding vehicles!',
+          'Hazard $id synced to Sahiwal V2I backend & nearby vehicles!',
           style: GoogleFonts.outfit(fontWeight: FontWeight.bold),
         ),
       ),
     );
   }
 
+  String _fmtTime(DateTime dt) =>
+      '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}:${dt.second.toString().padLeft(2, '0')}';
+
   @override
   Widget build(BuildContext context) {
+    final sim = ref.watch(simulationProvider);
+
+    final List<Map<String, dynamic>> liveHazards = [
+      ..._driverReported,
+      ...sim.accidentReports.map((a) {
+        final speeds = a.involvedSpeedsKmh.entries
+            .map((e) => '${e.key} ${e.value.round()} km/h')
+            .join(', ');
+        return {
+          'id': a.id,
+          'title':
+              'Confirmed OBB-SAT Collision (${a.involvedPlates.join(" & ")})',
+          'location':
+              '${a.areaName} (${a.roadName}) · ${a.gpsLat.toStringAsFixed(4)}, ${a.gpsLng.toStringAsFixed(4)}',
+          'severity': 'CRITICAL',
+          'color': AppTheme.error,
+          'icon': Icons.car_crash_rounded,
+          'description':
+              'Vehicles ${a.involvedVehicleIds.join(" & ")} stopped automatically. Pre-impact: ${speeds.isNotEmpty ? speeds : "recorded"}. V2I alerted ${a.notifiedVehiclesCount} nodes.',
+          'time': _fmtTime(a.timestamp),
+          'hasDetour': true,
+        };
+      }),
+      ...sim.securityIncidents
+          .where((inc) => inc.verificationStatus == 'VERIFIED_AUTHORITY')
+          .map((inc) => {
+                'id': inc.incidentId,
+                'title':
+                    'Verified Rogue Alert: ${inc.offenderId} [${inc.offenderPlate}]',
+                'location':
+                    '${inc.lastKnownArea} (${inc.detectionRoad}) · ${inc.lastKnownLat.toStringAsFixed(4)}, ${inc.lastKnownLng.toStringAsFixed(4)}',
+                'severity': 'CRITICAL',
+                'color': AppTheme.error,
+                'icon': Icons.gpp_bad_rounded,
+                'description': '${inc.detectedBehavior}. ${inc.evidence}',
+                'time': _fmtTime(inc.detectionTime),
+                'hasDetour': false,
+              }),
+    ].where((h) => !_dismissedIds.contains(h['id'])).toList();
+
     final filtered = _selectedFilter == 'ALL'
-        ? _hazards
-        : _hazards.where((h) => h['severity'] == _selectedFilter).toList();
+        ? liveHazards
+        : liveHazards.where((h) => h['severity'] == _selectedFilter).toList();
 
     return Scaffold(
       backgroundColor: AppTheme.background,
@@ -93,7 +143,7 @@ class _DriverHazardsScreenState extends State<DriverHazardsScreen> {
         scrolledUnderElevation: 0,
         centerTitle: true,
         title: Text(
-          'Accident & Road Hazards',
+          'Live Sahiwal Road Hazards',
           style: GoogleFonts.outfit(
             fontSize: 18,
             fontWeight: FontWeight.bold,
@@ -108,17 +158,17 @@ class _DriverHazardsScreenState extends State<DriverHazardsScreen> {
         icon: const Icon(Icons.campaign_rounded, size: 20),
         label: Text(
           'Report Hazard',
-          style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 12.5),
+          style:
+              GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 12.5),
         ),
       ),
       body: Column(
         children: [
-          // 🔹 Interactive Severity Filter Chips + Live Count
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
             child: Row(
               children: [
-                _filterChip('ALL', 'All (${_hazards.length})'),
+                _filterChip('ALL', 'All (${liveHazards.length})'),
                 const SizedBox(width: 8),
                 _filterChip('CRITICAL', 'Critical'),
                 const SizedBox(width: 8),
@@ -126,35 +176,43 @@ class _DriverHazardsScreenState extends State<DriverHazardsScreen> {
               ],
             ),
           ),
-
-          // 🔹 Hazard Feed List
           Expanded(
             child: filtered.isEmpty
                 ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.check_circle_outline_rounded,
-                            size: 48, color: AppTheme.safe),
-                        const SizedBox(height: 10),
-                        Text(
-                          'All Clear — No Active Hazards',
-                          style: GoogleFonts.outfit(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15,
-                            color: AppTheme.textPrimary,
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.check_circle_outline_rounded,
+                              size: 48, color: AppTheme.safe),
+                          const SizedBox(height: 10),
+                          Text(
+                            'All Sahiwal Corridors Clear',
+                            style: GoogleFonts.outfit(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                              color: AppTheme.textPrimary,
+                            ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 4),
+                          Text(
+                            'Trigger a Collision or Rogue Demo in the live map, or tap "Report Hazard" to broadcast a live V2I obstruction.',
+                            textAlign: TextAlign.center,
+                            style: GoogleFonts.outfit(
+                              fontSize: 12,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   )
                 : ListView.builder(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 88),
                     itemCount: filtered.length,
-                    itemBuilder: (context, index) {
-                      final h = filtered[index];
-                      return _hazardCard(h);
-                    },
+                    itemBuilder: (context, index) =>
+                        _hazardCard(filtered[index]),
                   ),
           ),
         ],
@@ -195,18 +253,11 @@ class _DriverHazardsScreenState extends State<DriverHazardsScreen> {
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
         color: AppTheme.surface,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: severityColor.withOpacity(0.35), width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.03),
-            blurRadius: 8,
-            offset: const Offset(0, 3),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -230,12 +281,12 @@ class _DriverHazardsScreenState extends State<DriverHazardsScreen> {
                     Text(
                       h['title'] as String,
                       style: GoogleFonts.outfit(
-                          fontWeight: FontWeight.bold, fontSize: 14),
+                          fontWeight: FontWeight.bold, fontSize: 13.5),
                     ),
                     Text(
                       h['location'] as String,
                       style: GoogleFonts.outfit(
-                          color: AppTheme.textSecondary, fontSize: 11.5),
+                          color: AppTheme.textSecondary, fontSize: 11),
                     ),
                   ],
                 ),
@@ -257,13 +308,13 @@ class _DriverHazardsScreenState extends State<DriverHazardsScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Text(
             h['description'] as String,
             style: GoogleFonts.outfit(
-                fontSize: 12.5, height: 1.4, color: AppTheme.textPrimary),
+                fontSize: 12, height: 1.35, color: AppTheme.textPrimary),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -290,9 +341,7 @@ class _DriverHazardsScreenState extends State<DriverHazardsScreen> {
                     ),
                   TextButton.icon(
                     onPressed: () {
-                      setState(() {
-                        _hazards.removeWhere((item) => item['id'] == h['id']);
-                      });
+                      setState(() => _dismissedIds.add(h['id'] as String));
                     },
                     icon: const Icon(Icons.check_rounded,
                         size: 15, color: AppTheme.safe),

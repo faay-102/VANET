@@ -122,24 +122,32 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
         );
       }).toList();
 
-      // Build live explanations for any flagged/malicious vehicle
+      // Build live explanations from backend XAI history first, then hydrate any remaining flagged vehicles
       final Map<String, ExplanationModel> liveExplanations = {};
+      final backendHistory = await _apiService.getExplanationHistory(limit: 40);
+      for (final exp in backendHistory) {
+        liveExplanations.putIfAbsent(exp.vehicleId, () => exp);
+      }
       for (final v in liveVehicles) {
-        if (v.trustScore < 75.0) {
+        if (v.trustScore < 75.0 && !liveExplanations.containsKey(v.id)) {
+          final isUntrusted = v.trustScore < 40.0;
           liveExplanations[v.id] = ExplanationModel(
             vehicleId: v.id,
-            prediction: 'Malicious',
-            confidence: 97.2,
-            modelName: 'XGBoost Classifier + TreeSHAP',
+            prediction: isUntrusted ? 'Malicious' : 'Suspicious',
+            riskClass: isUntrusted ? 'Malicious' : 'Suspicious',
+            confidence: (100.0 - v.trustScore).clamp(50.0, 99.0).toDouble(),
+            modelName: 'XGBoost Classifier + TreeSHAP (Pending Live Telemetry)',
             attackType: v.attackType.isNotEmpty ? v.attackType : 'VeReMi Anomaly',
-            severity: v.trustScore < 40 ? 'Critical' : 'High',
-            humanReason: 'Abnormal kinematic behavior (${v.attackType}) detected by ML inference model.',
-            shapValues: {
+            severity: isUntrusted ? 'Critical' : 'High',
+            humanReason:
+                'Vehicle ${v.id} has degraded trust (${v.trustScore.toStringAsFixed(1)}%) associated with ${v.attackType.isNotEmpty ? v.attackType : "kinematic deviation"}. Run live ML inference for exact feature attributions.',
+            timestamp: DateTime.now().toUtc().toIso8601String(),
+            shapValues: const {
               'pos_residual': 0.65,
               'delta_spd_magnitude': 0.22,
               'acceleration_magnitude': 0.13,
             },
-            limeValues: {
+            limeValues: const {
               'pos_residual': 0.60,
               'delta_spd_magnitude': 0.25,
             },
@@ -163,12 +171,13 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
         }
       }
 
-      // If accident is active, add traffic alert
+      // If accident is active, add Sahiwal traffic alert
       liveAlerts.add(AlertModel(
-        id: 'A-TRAFFIC-01',
+        id: 'A-TRAFFIC-SLW',
         category: 'Traffic',
-        title: 'Accident Hazard on Road BC',
-        description: 'Obstruction detected. Dynamic A* / Dijkstra detour recommended via Road A-B-C-F.',
+        title: 'Accident Hazard on Farid Town Road (Sahiwal)',
+        description:
+            'Obstruction on ROAD_BC. Dynamic Dijkstra/A* detour recommended via Police Lines → Stadium Chowk → Mission Chowk → DHQ Hospital.',
         timestamp: DateTime.now(),
         severity: 'Medium',
       ));
@@ -286,8 +295,8 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
     final vehicleSpeed = speed ?? (isEmergency ? 68.0 : 45.0);
     final vehicleAccel = acceleration ?? 0.8;
     final vehicleDir = direction ?? 'North';
-    final vehicleLat = latitude ?? (33.6844 + (state.vehicles.length * 0.002));
-    final vehicleLng = longitude ?? (73.0479 + (state.vehicles.length * 0.002));
+    final vehicleLat = latitude ?? (30.6682 + (state.vehicles.length * 0.0018));
+    final vehicleLng = longitude ?? (73.1114 + (state.vehicles.length * 0.0018));
 
     final newVehicle = VehicleModel(
       id: id,

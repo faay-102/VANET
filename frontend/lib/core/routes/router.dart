@@ -23,6 +23,7 @@ import 'package:vanet_mobile/features/admin/emergency/presentation/route_recomme
 import 'package:vanet_mobile/features/admin/alerts/presentation/alerts_screen.dart';
 import 'package:vanet_mobile/features/admin/alerts/presentation/accident_alert_screen.dart';
 import 'package:vanet_mobile/features/admin/reports/presentation/security_reports_screen.dart';
+import 'package:vanet_mobile/features/admin/police/presentation/police_command_screen.dart';
 import 'package:vanet_mobile/features/shared/settings/presentation/settings_screen.dart';
 import 'package:vanet_mobile/features/shared/profile/presentation/profile_screen.dart';
 import 'package:vanet_mobile/features/shared/profile/presentation/edit_profile_screen.dart';
@@ -296,6 +297,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: _rootNavigatorKey,
         path: '/trust',
         builder: (context, state) => const TrustManagementScreen(),
+      ),
+      GoRoute(
+        parentNavigatorKey: _rootNavigatorKey,
+        path: '/police-command',
+        builder: (context, state) => const PoliceCommandScreen(),
       ),
       GoRoute(
         parentNavigatorKey: _rootNavigatorKey,

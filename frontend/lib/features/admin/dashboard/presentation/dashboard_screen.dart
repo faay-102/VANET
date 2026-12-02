@@ -166,6 +166,94 @@ class DashboardScreen extends ConsumerWidget {
                   ],
                 ),
 
+                // 2b. SMART-CITY COMMAND MODULES HUB (Section 14A)
+                const SizedBox(height: 18),
+                Text(
+                  'SAHIWAL SMART-CITY COMMAND MODULES',
+                  style: GoogleFonts.outfit(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 0.8,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                GridView.count(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  crossAxisCount: Responsive.getGridColumnCount(context,
+                      mobile: 2, tablet: 4, desktop: 4),
+                  crossAxisSpacing: 10,
+                  mainAxisSpacing: 10,
+                  childAspectRatio: Responsive.isMobile(context) ? 2.15 : 2.35,
+                  children: [
+                    _commandModuleTile(
+                      context,
+                      title: 'Live Sahiwal Map',
+                      subtitle: 'V2V · Scenarios · HUD',
+                      icon: Icons.map_rounded,
+                      color: const Color(0xFFE45D3F),
+                      onTap: () => context.push('/simulation'),
+                    ),
+                    _commandModuleTile(
+                      context,
+                      title: 'Police Command',
+                      subtitle: 'POL-601 · Incidents',
+                      icon: Icons.local_police_rounded,
+                      color: const Color(0xFF1D4ED8),
+                      onTap: () => context.push('/police-command'),
+                    ),
+                    _commandModuleTile(
+                      context,
+                      title: 'AI Model Lab',
+                      subtitle: 'XGBoost · OOD · Live',
+                      icon: Icons.science_rounded,
+                      color: const Color(0xFF7C3AED),
+                      onTap: () => context.push('/model-lab'),
+                    ),
+                    _commandModuleTile(
+                      context,
+                      title: 'XAI Center',
+                      subtitle: 'TreeSHAP & LIME',
+                      icon: Icons.psychology_rounded,
+                      color: const Color(0xFF6D28D9),
+                      onTap: () => context.push('/xai'),
+                    ),
+                    _commandModuleTile(
+                      context,
+                      title: 'Dynamic Trust',
+                      subtitle: '40/30/20/10 Rules',
+                      icon: Icons.verified_user_rounded,
+                      color: const Color(0xFF059669),
+                      onTap: () => context.push('/trust'),
+                    ),
+                    _commandModuleTile(
+                      context,
+                      title: 'Emergency Routing',
+                      subtitle: 'A* · Dijkstra · Crypto',
+                      icon: Icons.alt_route_rounded,
+                      color: const Color(0xFFDC2626),
+                      onTap: () => context.push('/emergency/route'),
+                    ),
+                    _commandModuleTile(
+                      context,
+                      title: 'Fleet Monitor',
+                      subtitle: 'All Vehicle Nodes',
+                      icon: Icons.directions_car_rounded,
+                      color: const Color(0xFF0F766E),
+                      onTap: () => context.go('/vehicles'),
+                    ),
+                    _commandModuleTile(
+                      context,
+                      title: 'Security Reports',
+                      subtitle: 'Audit & Incidents',
+                      icon: Icons.assignment_rounded,
+                      color: const Color(0xFF475569),
+                      onTap: () => context.push('/reports'),
+                    ),
+                  ],
+                ),
+
                 const SizedBox(height: 22),
 
                 // 3. LIVE NETWORK PREVIEW
@@ -185,6 +273,68 @@ class DashboardScreen extends ConsumerWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _commandModuleTile(
+    BuildContext context, {
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                color: color.withOpacity(0.12),
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Icon(icon, color: color, size: 18),
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.outfit(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.outfit(
+                      fontSize: 10,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

@@ -1,10 +1,12 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:vanet_mobile/features/driver/presentation/driver_provider.dart';
-import 'package:vanet_mobile/models/alert_model.dart';
 import 'package:vanet_mobile/core/utils/siren_audio.dart';
+import 'package:vanet_mobile/features/simulation/models/simulation_models.dart';
+import 'package:vanet_mobile/features/simulation/providers/simulation_provider.dart';
+import 'package:vanet_mobile/features/simulation/widgets/city_map_painter.dart';
+import 'package:vanet_mobile/features/simulation/widgets/incident_notification_popup.dart';
 
 class DriverMapScreen extends ConsumerStatefulWidget {
   const DriverMapScreen({super.key});
@@ -15,636 +17,1116 @@ class DriverMapScreen extends ConsumerStatefulWidget {
 
 class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
     with SingleTickerProviderStateMixin {
-  late AnimationController _animController;
-
-  // --- Active Interactive Control Selection ---
-  // 'host' = user controls purple Host car
-  // 'challenger' = user controls red/other challenger car
-  String _activeControl = 'host';
-  String? _currentlyDragging; // 'host' or 'challenger'
-  bool _aiAutopilot = true; // Auto evasive dodge vs pure manual driver control
-
-  // Challenger Vehicle State
-  Offset? _interactiveCarPos;
-  String _interactiveCarType =
-      'speed_attack'; // 'civilian', 'speed_attack', 'gps_spoof', 'ambulance', 'police', 'fire', 'fake_emergency'
-  String _interactiveCarLabel = 'ATK-707';
-  double _interactiveCarSpeed = 135.0; // km/h
-
-  // Host Car Physical State (Purple-Blue, 'Host') — Clean 2-Lane Highway
-  double _trainedCarLaneOffset = 65.0; // Target X: -laneCenter (Left), +laneCenter (Right)
-  double _trainedCarCurrentX = 65.0; // Smoothly interpolated position
-  double _trainedCarSpeed = 60.0; // km/h
-  int _hostLaneIndex = 1; // -1 = Left Lane, +1 = Right Lane
-  int _dodgeCooldownTicks = 0; // Latching counter to prevent lane-hunting/shaking
-  bool _initializedPositions = false;
-
-  bool _isEmergencyBraking = false;
-  bool _isDodging = false;
-  int _dodgeDirection = 0; // -1 = Left, +1 = Right
-  String _aiDecision = 'V2X CRUISE: SAFE HEADWAY VERIFIED';
-  Color _aiDecisionColor = const Color(0xFF059669);
-
-  // Mathematical Beta-Distribution Trust State: T = alpha / (alpha + beta)
-  double _alpha = 88.0;
-  double _beta = 12.0;
-  double _liveTrustScore = 88.0;
-
-  // 🔔 Live V2X Floating Notification Pop-up State
-  bool _showPopup = false;
-  String _popupTitle = '';
-  String _popupMessage = '';
-  Color _popupColor = const Color(0xFFDC2626);
-  IconData _popupIcon = Icons.warning_amber_rounded;
-  String _lastAlertEventKey = '';
-  DateTime _lastAlertTime = DateTime.fromMillisecondsSinceEpoch(0);
-  DateTime _popupHideAfter = DateTime.fromMillisecondsSinceEpoch(0);
-
-  bool get _isVerifiedEmergency =>
-      _interactiveCarType == 'ambulance' ||
-      _interactiveCarType == 'police' ||
-      _interactiveCarType == 'fire';
-
-  void _triggerPopupNotification({
-    required String eventKey,
-    required String title,
-    required String message,
-    required Color color,
-    required IconData icon,
-    required String category,
-    required String severity,
-  }) {
-    final now = DateTime.now();
-    // Always keep popup visible and updated while event is active
-    _popupTitle = title;
-    _popupMessage = message;
-    _popupColor = color;
-    _popupIcon = icon;
-    _showPopup = true;
-    _popupHideAfter = now.add(const Duration(seconds: 3));
-
-    // Push into Driver Alerts feed (throttled per eventKey every 4s to avoid spam)
-    final isNewEvent = eventKey != _lastAlertEventKey ||
-        now.difference(_lastAlertTime).inSeconds >= 4;
-    if (isNewEvent) {
-      _lastAlertEventKey = eventKey;
-      _lastAlertTime = now;
-      ref.read(driverProvider.notifier).addLiveAlert(
-            AlertModel(
-              id: 'SIM-${now.millisecondsSinceEpoch % 100000}',
-              category: category,
-              title: title,
-              description: message,
-              timestamp: now,
-              severity: severity,
-              vehicleId: _interactiveCarLabel.split(' ').first,
-            ),
-          );
-    }
-  }
-
-  // 🔊 Emergency Vehicle Siren Audio Controller (Lazy-init safe for Hot Reload)
+  late AnimationController _pulseController;
   EmergencySirenAudio? _sirenAudio;
-  EmergencySirenAudio get _siren => _sirenAudio ??= EmergencySirenAudio();
-  bool _soundEnabled = true;
+  bool _soundEnabled = false;
 
-  void _syncSirenAudio() {
-    if (_soundEnabled && _isVerifiedEmergency) {
-      _siren.start(emergencyType: _interactiveCarType);
-    } else {
-      _siren.stop();
-    }
-  }
+  EmergencySirenAudio get _siren => _sirenAudio ??= EmergencySirenAudio();
 
   @override
   void initState() {
     super.initState();
-    _animController = AnimationController(
+    _pulseController = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 15),
-    )
-      ..addListener(_onTick)
-      ..repeat();
+      duration: const Duration(milliseconds: 1800),
+    )..repeat();
   }
 
   @override
   void dispose() {
     _sirenAudio?.dispose();
-    _animController.removeListener(_onTick);
-    _animController.dispose();
+    _pulseController.dispose();
     super.dispose();
   }
 
-  // --- Real-Time AI Autonomous Reaction Loop (Snappy, Zero-Miss Dodge + Live V2X Alerts) ---
-  void _onTick() {
-    if (!mounted) return;
-    final size = MediaQuery.maybeOf(context)?.size ?? const Size(400, 800);
-    final cx = size.width * 0.5;
-    final playerY = size.height * 0.55;
-    final roadWidth = math.min(size.width * 0.80, 290.0);
-    final laneWidth = roadWidth / 2.0;
-    final laneCenterOffset = laneWidth * 0.5;
-
-    // Initialize Host in Right Lane (+1) and Challenger in Left Lane (-1) on first tick
-    if (!_initializedPositions) {
-      _initializedPositions = true;
-      _hostLaneIndex = 1;
-      _trainedCarLaneOffset = laneCenterOffset;
-      _trainedCarCurrentX = laneCenterOffset;
-      _interactiveCarPos ??= Offset(cx - laneCenterOffset, size.height * 0.32);
-    }
-    _interactiveCarPos ??= Offset(cx - laneCenterOffset, size.height * 0.32);
-
-    final targetPos = _interactiveCarPos!;
-    final playerPos = Offset(cx + _trainedCarCurrentX, playerY);
-
-    // 1. Calculate Relative Kinematics
-    final dx = targetPos.dx - playerPos.dx;
-    final dy =
-        targetPos.dy - playerPos.dy; // Negative = Ahead, Positive = Behind
-    final distPixels = math.sqrt(dx * dx + dy * dy);
-    final distMeters = (distPixels / 4.5).clamp(2.0, 150.0);
-
-    // 2. Evaluate Anomaly & Compute Mathematical Beta Trust
-    if (_interactiveCarType == 'speed_attack') {
-      _alpha = 25.0;
-      _beta = 75.0;
-      _liveTrustScore = (_alpha / (_alpha + _beta)) * 100.0; // 25% Untrusted
-    } else if (_interactiveCarType == 'gps_spoof') {
-      _alpha = 15.0;
-      _beta = 85.0;
-      _liveTrustScore = (_alpha / (_alpha + _beta)) * 100.0; // 15% Rogue
-    } else if (_interactiveCarType == 'fake_emergency') {
-      _alpha = 20.0;
-      _beta = 80.0;
-      _liveTrustScore = (_alpha / (_alpha + _beta)) * 100.0; // 20% Fake Siren
-    } else if (_interactiveCarType == 'ambulance') {
-      _alpha = 99.0;
-      _beta = 1.0;
-      _liveTrustScore = 99.0; // Authenticated PKI Ambulance
-    } else if (_interactiveCarType == 'police') {
-      _alpha = 97.0;
-      _beta = 3.0;
-      _liveTrustScore = 97.0; // Authenticated PKI Police Patrol
-    } else if (_interactiveCarType == 'fire') {
-      _alpha = 98.0;
-      _beta = 2.0;
-      _liveTrustScore = 98.0; // Authenticated PKI Fire Brigade
+  void _syncSiren(SimulationState sim) {
+    final policeActive =
+        sim.policeReports.any((r) => r.status != 'RESOLVED');
+    if (_soundEnabled && policeActive) {
+      _siren.start(emergencyType: 'police');
     } else {
-      _alpha = 94.0;
-      _beta = 6.0;
-      _liveTrustScore = (_alpha / (_alpha + _beta)) * 100.0; // 94% Trusted
+      _siren.stop();
     }
+  }
 
-    // 3. Zero-Collision 2-Lane Autonomous AI Avoidance (-1 = Left Lane, +1 = Right Lane)
-    final challengerLaneIndex = targetPos.dx < cx ? -1 : 1;
-    final isSameLane = challengerLaneIndex == _hostLaneIndex;
-    // Detect threat from front, side, or rear in Host's lane so collision is impossible
-    final isThreatInProximity = isSameLane && dy.abs() < 230.0;
-    final isCritClose = isSameLane && dy.abs() < 110.0;
+  SimVehicle? _hitTestVehicle(
+    Offset localPos,
+    Size canvasSize,
+    SimulationState sim,
+  ) {
+    final focus = sim.followSelectedCar
+        ? (sim.smoothCameraFocus ?? sim.selectedVehicle.position)
+        : null;
+    final tx = MapViewportTransform(
+      canvasSize: canvasSize,
+      map: sim.mapPreset,
+      zoomLevel: sim.zoomLevel,
+      focusWorldMeters: focus,
+      panOffsetMeters: sim.panOffsetMeters,
+    );
+    SimVehicle? closest;
+    double closestPx = 32.0;
 
-    if (_aiAutopilot) {
-      if (_isVerifiedEmergency) {
-        // Verified Emergency Preemption Protocol (Ambulance / Police / Fire) -> Always yield opposite lane
-        final emergencyName = _interactiveCarType == 'police'
-            ? 'POLICE PATROL'
-            : (_interactiveCarType == 'fire' ? 'FIRE BRIGADE' : 'AMBULANCE');
-        final yieldLane = -challengerLaneIndex;
-        _hostLaneIndex = yieldLane;
-        _trainedCarLaneOffset = yieldLane * laneCenterOffset;
-        _isDodging = true;
-        _dodgeDirection = yieldLane;
-        _isEmergencyBraking = false;
-        _trainedCarSpeed = 42.0;
-        _aiDecision = 'PRIORITY YIELD: CLEARING LANE FOR $emergencyName';
-        _aiDecisionColor = const Color(0xFF0284C7);
-
-        _triggerPopupNotification(
-          eventKey: 'emergency_$_interactiveCarType',
-          title: '$emergencyName APPROACHING (PKI Verified)',
-          message:
-              '$_interactiveCarLabel (${_liveTrustScore.toStringAsFixed(0)}% Trust) requesting priority corridor. Auto-yielding lane.',
-          color: const Color(0xFF0284C7),
-          icon: _interactiveCarType == 'police'
-              ? Icons.local_police_rounded
-              : (_interactiveCarType == 'fire'
-                  ? Icons.local_fire_department_rounded
-                  : Icons.local_hospital_rounded),
-          category: 'Emergency',
-          severity: 'High',
-        );
-      } else if (_interactiveCarType == 'fake_emergency' &&
-          (distMeters < 45.0 || isThreatInProximity)) {
-        // Fake Emergency Claim -> REJECT priority! Instantly evade if it enters Host's lane
-        if (isThreatInProximity) {
-          _hostLaneIndex = -challengerLaneIndex;
-          _trainedCarLaneOffset = _hostLaneIndex * laneCenterOffset;
-          _isDodging = true;
-          _dodgeDirection = _hostLaneIndex;
-          _isEmergencyBraking = isCritClose;
-          _trainedCarSpeed = isCritClose ? 38.0 : 54.0;
-          _aiDecision = 'FAKE EMERGENCY REJECTED: EVASIVE DODGE';
-          _aiDecisionColor = const Color(0xFFDC2626);
-        } else {
-          _isDodging = false;
-          _isEmergencyBraking = false;
-          _trainedCarSpeed = 60.0;
-          _aiDecision = 'FAKE EMERGENCY INTERCEPTED (NO YIELD)';
-          _aiDecisionColor = const Color(0xFFDC2626);
-        }
-
-        _triggerPopupNotification(
-          eventKey: 'fake_emergency_alert',
-          title: 'FAKE EMERGENCY BEACON INTERCEPTED!',
-          message:
-              '$_interactiveCarLabel failed PKI signature & Trust (${_liveTrustScore.toStringAsFixed(0)}%). Priority preemption REJECTED!',
-          color: const Color(0xFFDC2626),
-          icon: Icons.gpp_bad_rounded,
-          category: 'Emergency',
-          severity: 'Critical',
-        );
-      } else if (isThreatInProximity) {
-        // ZERO-COLLISION GUARANTEE: Always immediately swerve into the opposite open lane!
-        _hostLaneIndex = -challengerLaneIndex;
-        _trainedCarLaneOffset = _hostLaneIndex * laneCenterOffset;
-        _isDodging = true;
-        _dodgeDirection = _hostLaneIndex;
-        _isEmergencyBraking = isCritClose;
-        _trainedCarSpeed = isCritClose ? 36.0 : 52.0;
-
-        final dirLabel = _hostLaneIndex < 0 ? 'LEFT LANE' : 'RIGHT LANE';
-        _aiDecision = isCritClose
-            ? 'COLLISION AVOIDED: EMERGENCY SWERVE TO $dirLabel'
-            : 'AI EVASIVE DODGE: SWERVING TO $dirLabel';
-        _aiDecisionColor =
-            isCritClose ? const Color(0xFFDC2626) : const Color(0xFFEA580C);
-
-        final isMal = _liveTrustScore < 50.0;
-        _triggerPopupNotification(
-          eventKey: isCritClose
-              ? 'evade_critical'
-              : (isMal ? 'dodge_malicious_$_interactiveCarType' : 'dodge_obstacle'),
-          title: isCritClose
-              ? 'COLLISION AVOIDED — SWERVING $dirLabel!'
-              : (isMal
-                  ? 'MALICIOUS CAR DETECTED — DODGING $dirLabel!'
-                  : 'OBSTACLE AVOIDED — SWITCHED TO $dirLabel'),
-          message:
-              '$_interactiveCarLabel (${distMeters.toStringAsFixed(1)}m, Trust ${_liveTrustScore.toStringAsFixed(0)}%). Safe evasive maneuver active.',
-          color: (isCritClose || isMal)
-              ? const Color(0xFFDC2626)
-              : const Color(0xFFEA580C),
-          icon: isCritClose
-              ? Icons.shield_rounded
-              : (isMal ? Icons.security_rounded : Icons.swap_horiz_rounded),
-          category: isMal ? 'Security' : 'Traffic',
-          severity: (isCritClose || isMal) ? 'High' : 'Medium',
-        );
-      } else {
-        // Road is clear
-        _isDodging = false;
-        _isEmergencyBraking = false;
-        _dodgeDirection = 0;
-        _trainedCarSpeed = 60.0;
-        _trainedCarLaneOffset = _hostLaneIndex * laneCenterOffset;
-
-        if (_liveTrustScore < 40.0) {
-          _aiDecision = 'MALICIOUS NODE FLAGGED: SAFE BUFFER MAINTAINED';
-          _aiDecisionColor = const Color(0xFFDC2626);
-        } else {
-          _aiDecision = 'NORMAL CRUISE: SAFE HEADWAY VERIFIED';
-          _aiDecisionColor = const Color(0xFF059669);
-        }
-
-        // Auto-hide notification banner once threat clears
-        if (_showPopup && DateTime.now().isAfter(_popupHideAfter)) {
-          _showPopup = false;
-        }
+    for (final v in sim.vehicles) {
+      final vPx = tx.worldToScreen(v.position);
+      final d = (vPx - localPos).distance;
+      if (d < closestPx) {
+        closestPx = d;
+        closest = v;
       }
     }
-
-    // Ultra-responsive evasive steering when dodging, smooth cruise otherwise
-    final lerpRate = _isDodging ? 0.32 : 0.18;
-    _trainedCarCurrentX += (_trainedCarLaneOffset - _trainedCarCurrentX) * lerpRate;
-
-    setState(() {});
-  }
-
-  // --- Scenario Vehicle Drag Handler (Host is 100% Autonomous AI) ---
-  void _onPanStart(DragStartDetails details) {
-    _currentlyDragging = 'challenger';
-    setState(() {});
-  }
-
-  void _onPanUpdate(DragUpdateDetails details) {
-    final size = MediaQuery.of(context).size;
-    final cx = size.width * 0.5;
-    final roadWidth = math.min(size.width * 0.80, 290.0);
-    // Keep scenario vehicle cleanly within the 2-lane highway boundaries
-    setState(() {
-      _interactiveCarPos = Offset(
-        details.localPosition.dx
-            .clamp(cx - roadWidth * 0.44, cx + roadWidth * 0.44),
-        details.localPosition.dy.clamp(120.0, size.height - 130.0),
-      );
-    });
-  }
-
-  void _onPanEnd(DragEndDetails details) {
-    _currentlyDragging = null;
-    setState(() {});
-  }
-
-  void _selectVehicleType(String type, String label, double speed) {
-    setState(() {
-      _interactiveCarType = type;
-      _interactiveCarLabel = label;
-      _interactiveCarSpeed = speed;
-      _dodgeCooldownTicks = 0;
-    });
-    _syncSirenAudio();
+    return closest;
   }
 
   @override
   Widget build(BuildContext context) {
-    final driverState = ref.watch(driverProvider);
-    final size = MediaQuery.of(context).size;
-    final cx = size.width * 0.5;
-    final roadWidth = math.min(size.width * 0.80, 290.0);
-    final laneCenterOffset = roadWidth * 0.25;
+    final sim = ref.watch(simulationProvider);
+    final notifier = ref.read(simulationProvider.notifier);
 
-    final targetPos =
-        _interactiveCarPos ?? Offset(cx - laneCenterOffset, size.height * 0.32);
+    ref.listen<SimulationState>(simulationProvider, (prev, next) {
+      final prevCount = prev?.policeReports.length ?? 0;
+      if (next.policeReports.length > prevCount ||
+          next.policeReports.every((r) => r.status == 'RESOLVED')) {
+        _syncSiren(next);
+      }
+    });
+
+    final isWide = MediaQuery.of(context).size.width >= 900;
+    final hasActiveCrash = sim.vehicles.any((v) => v.isCrashed);
+    final hasActiveAttack = sim.vehicles.any((v) => v.isAttacking);
+    final activePoliceCount =
+        sim.policeReports.where((r) => r.status != 'RESOLVED').length;
 
     return Scaffold(
-      backgroundColor: Colors.white,
-      body: Stack(
+      backgroundColor:
+          sim.isNightMode ? const Color(0xFF060B16) : const Color(0xFFF1F5F9),
+      body: SafeArea(
+        child: Padding(
+          padding: EdgeInsets.all(isWide ? 10.0 : 6.0),
+          child: Column(
+            children: [
+              // 1. TOP HEADER BAR: Map Selector + Live Signal Status + Theme + Controls
+              _buildTopHeader(context, sim, notifier, activePoliceCount,
+                  compact: !isWide),
+              const SizedBox(height: 6),
+
+              // 2. ACTION CONTROL STRIP: Smart Traffic Demo, Clear Road View, Scenarios, Add Car
+              _buildActionStrip(
+                sim,
+                notifier,
+                hasActiveCrash: hasActiveCrash,
+                hasActiveAttack: hasActiveAttack,
+              ),
+
+              const SizedBox(height: 6),
+
+              // 3. RESPONSIVE BODY:
+              //    - Desktop / Web (>= 900px): 60% Clear Road Canvas + 40% Side Panel (Logs & Side Notification Popup)
+              //    - Mobile (< 900px): Clear Map Canvas + Bottom Draggable Sheet (Logs & Notification Popup)
+              Expanded(
+                child: isWide
+                    ? Row(
+                        children: [
+                          Expanded(
+                            flex: 6,
+                            child: _buildInteractiveMapCanvas(
+                              sim,
+                              notifier,
+                              isMobile: false,
+                              hasActiveCrash: hasActiveCrash,
+                              hasActiveAttack: hasActiveAttack,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            flex: 4,
+                            child: _buildSidePanelWithPopup(sim, notifier),
+                          ),
+                        ],
+                      )
+                    : Stack(
+                        children: [
+                          // Full-height unobstructed road map on Mobile!
+                          Positioned.fill(
+                            child: _buildInteractiveMapCanvas(
+                              sim,
+                              notifier,
+                              isMobile: true,
+                              hasActiveCrash: hasActiveCrash,
+                              hasActiveAttack: hasActiveAttack,
+                            ),
+                          ),
+
+                          // Mobile-Friendly Swipe-Up Draggable Inspector & Popup Sheet
+                          DraggableScrollableSheet(
+                            initialChildSize: sim.incidentPopup?.isActive == true
+                                ? 0.45
+                                : 0.22,
+                            minChildSize: 0.13,
+                            maxChildSize: 0.84,
+                            snap: true,
+                            snapSizes: const [0.13, 0.22, 0.55, 0.84],
+                            builder: (context, scrollController) {
+                              return Container(
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: const BorderRadius.vertical(
+                                      top: Radius.circular(18)),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withOpacity(0.18),
+                                      blurRadius: 14,
+                                      offset: const Offset(0, -3),
+                                    ),
+                                  ],
+                                ),
+                                child: Column(
+                                  children: [
+                                    // Swipe Handle attached to DraggableScrollableSheet controller
+                                    SingleChildScrollView(
+                                      controller: scrollController,
+                                      physics: const ClampingScrollPhysics(),
+                                      child: Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                            14, 8, 14, 6),
+                                        child: Column(
+                                          children: [
+                                            Container(
+                                              width: 38,
+                                              height: 4,
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFFCBD5E1),
+                                                borderRadius:
+                                                    BorderRadius.circular(4),
+                                              ),
+                                            ),
+                                            const SizedBox(height: 6),
+                                            Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Text(
+                                                    'Side Panel: OBU · V2V (${sim.v2vLogs.length}) · Police & 1122 (${sim.policeReports.length + sim.rescueAlerts.length})',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: GoogleFonts.outfit(
+                                                      fontSize: 10.8,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                      color: const Color(
+                                                          0xFF334155),
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 8),
+                                                Text(
+                                                  '${sim.selectedVehicle.id} · ${sim.selectedVehicle.currentSpeedKmh.round()} km/h',
+                                                  style: GoogleFonts.outfit(
+                                                    fontSize: 10.5,
+                                                    fontWeight: FontWeight.bold,
+                                                    color:
+                                                        const Color(0xFFE45D3F),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: _buildSidePanelWithPopup(
+                                          sim, notifier),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Structured 3-Tab Right-Side Dashboard (`LIVE STATUS` | `VEHICLES` | `LOGS`)
+  /// keeping the road canvas 100% clear with synchronized signals & zero congestion.
+  Widget _buildSidePanelWithPopup(
+    SimulationState sim,
+    SimulationNotifier notifier,
+  ) {
+    return const IncidentNotificationPopup();
+  }
+
+  Widget _buildTopHeader(
+    BuildContext context,
+    SimulationState sim,
+    SimulationNotifier notifier,
+    int activePoliceCount, {
+    bool compact = false,
+  }) {
+    final night = sim.isNightMode;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: night ? const Color(0xFF0F172A) : Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+            color: night ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(night ? 0.25 : 0.04),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Row(
         children: [
-          // 1. INTERACTIVE TOUCH CANVAS: Direct touch on Host OR Challenger!
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onPanStart: _onPanStart,
-            onPanUpdate: _onPanUpdate,
-            onPanEnd: _onPanEnd,
-            child: CustomPaint(
-              size: Size.infinite,
-              painter: _VanetInteractivePainter(
-                cycle: _animController.value,
-                trainedCarX: _trainedCarCurrentX,
-                trainedCarSpeed: _trainedCarSpeed,
-                isBraking: _isEmergencyBraking,
-                isDodging: _isDodging,
-                dodgeDirection: _dodgeDirection,
-                testCarPos: targetPos,
-                testCarType: _interactiveCarType,
-                testCarLabel: _interactiveCarLabel,
-                testCarTrust: _liveTrustScore,
-                activeControl: _activeControl,
-                currentlyDragging: _currentlyDragging,
-                baseTrust: driverState.trustScore,
+          if (Navigator.of(context).canPop()) ...[
+            InkWell(
+              onTap: () => Navigator.of(context).pop(),
+              borderRadius: BorderRadius.circular(10),
+              child: Padding(
+                padding: const EdgeInsets.all(5),
+                child: Icon(Icons.arrow_back_rounded,
+                    size: 19,
+                    color: night ? Colors.white : const Color(0xFF0F172A)),
+              ),
+            ),
+            const SizedBox(width: 4),
+          ],
+          const Icon(Icons.map_rounded, size: 18, color: Color(0xFFE45D3F)),
+          const SizedBox(width: 8),
+
+          // Particular City Map Dropdown Selector (Default: Sahiwal, Punjab, Pakistan)
+          Expanded(
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                value: sim.mapPreset.id,
+                dropdownColor: night ? const Color(0xFF0F172A) : Colors.white,
+                isDense: true,
+                isExpanded: true,
+                icon: Icon(Icons.keyboard_arrow_down_rounded,
+                    size: 18,
+                    color: night ? Colors.white70 : const Color(0xFF334155)),
+                style: GoogleFonts.outfit(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: night ? Colors.white : const Color(0xFF0F172A),
+                ),
+                items: SimMapPreset.presets.map((preset) {
+                  return DropdownMenuItem<String>(
+                    value: preset.id,
+                    child: Text(
+                      preset.name,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  );
+                }).toList(),
+                onChanged: (id) {
+                  if (id == null) return;
+                  final preset =
+                      SimMapPreset.presets.firstWhere((m) => m.id == id);
+                  notifier.switchMap(preset);
+                },
               ),
             ),
           ),
 
-          // 2. SINGLE MINIMALIST TOP STATUS / LIVE ALERT PILL (Zero Clutter)
-          SafeArea(
-            child: Padding(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 14.0, vertical: 10.0),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 220),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: _showPopup ? _popupColor : Colors.white.withOpacity(0.95),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: _showPopup
-                        ? _popupColor
-                        : const Color(0xFFE2E8F0),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: (_showPopup ? _popupColor : Colors.black)
-                          .withOpacity(_showPopup ? 0.30 : 0.08),
-                      blurRadius: 16,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
+          const SizedBox(width: 6),
+
+          // Live Traffic Signal Status Indicator (placed cleanly in header, NEVER over the road!)
+          if (!compact) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: night
+                    ? const Color(0xFF1E293B)
+                    : const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(
+                  color: night
+                      ? const Color(0xFF334155)
+                      : const Color(0xFFE2E8F0),
                 ),
-                child: Row(
-                  children: [
-                    if (Navigator.of(context).canPop()) ...[
-                      InkWell(
-                        onTap: () => Navigator.of(context).pop(),
-                        borderRadius: BorderRadius.circular(20),
-                        child: Padding(
-                          padding: const EdgeInsets.all(4),
-                          child: Icon(
-                            Icons.arrow_back_rounded,
-                            color: _showPopup
-                                ? Colors.white
-                                : const Color(0xFF0F172A),
-                            size: 20,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                    ],
-                    Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: _showPopup
-                            ? Colors.white.withOpacity(0.22)
-                            : _aiDecisionColor.withOpacity(0.14),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        _showPopup
-                            ? _popupIcon
-                            : (_isEmergencyBraking
-                                ? Icons.warning_rounded
-                                : (_isDodging
-                                    ? Icons.swap_horiz_rounded
-                                    : Icons.verified_user_rounded)),
-                        color: _showPopup ? Colors.white : _aiDecisionColor,
-                        size: 18,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _signalDot(sim.nsSignalGreen),
+                  const SizedBox(width: 4),
+                  Text(
+                    'N→S ${sim.nsSignalGreen ? "GREEN" : "RED"}',
+                    style: GoogleFonts.outfit(
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      color: sim.nsSignalGreen
+                          ? const Color(0xFF22C55E)
+                          : const Color(0xFFEF4444),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Text(
+                      '|',
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: night ? Colors.white30 : Colors.black26,
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        _showPopup ? _popupTitle : _shortStatusText,
-                        style: GoogleFonts.outfit(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13.0,
-                          color: _showPopup
-                              ? Colors.white
-                              : const Color(0xFF0F172A),
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                  ),
+                  _signalDot(!sim.nsSignalGreen),
+                  const SizedBox(width: 4),
+                  Text(
+                    'E→W ${!sim.nsSignalGreen ? "GREEN" : "RED"}',
+                    style: GoogleFonts.outfit(
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      color: !sim.nsSignalGreen
+                          ? const Color(0xFF22C55E)
+                          : const Color(0xFFEF4444),
                     ),
-                    const SizedBox(width: 8),
-                    // Compact Speed + Trust Pill
+                  ),
+                  if (sim.signalPreemptedBy != null) ...[
+                    const SizedBox(width: 6),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 4),
+                          horizontal: 5, vertical: 1.5),
                       decoration: BoxDecoration(
-                        color: _showPopup
-                            ? Colors.white.withOpacity(0.20)
-                            : const Color(0xFFF1F5F9),
-                        borderRadius: BorderRadius.circular(10),
+                        color: const Color(0xFF10B981),
+                        borderRadius: BorderRadius.circular(5),
                       ),
                       child: Text(
-                        '${_trainedCarSpeed.toStringAsFixed(0)} km/h · ${_liveTrustScore.toStringAsFixed(0)}%',
+                        sim.signalPreemptedBy == 'SAFE-CLEAR'
+                            ? 'GREEN HOLD'
+                            : 'GREEN WAVE · ${sim.signalPreemptedBy}',
                         style: GoogleFonts.outfit(
-                          fontSize: 11.0,
-                          fontWeight: FontWeight.bold,
-                          color: _showPopup
-                              ? Colors.white
-                              : (_liveTrustScore >= 75
-                                  ? const Color(0xFF059669)
-                                  : const Color(0xFFDC2626)),
+                          fontSize: 8.8,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    // 🔊 Siren Sound Toggle Button
-                    InkWell(
-                      onTap: () {
-                        setState(() => _soundEnabled = !_soundEnabled);
-                        _syncSirenAudio();
-                      },
-                      borderRadius: BorderRadius.circular(10),
-                      child: Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: _showPopup
-                              ? Colors.white.withOpacity(0.22)
-                              : const Color(0xFFF1F5F9),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(
-                          _soundEnabled
-                              ? Icons.volume_up_rounded
-                              : Icons.volume_off_rounded,
-                          size: 16,
-                          color: _showPopup
-                              ? Colors.white
-                              : const Color(0xFF475569),
-                        ),
-                      ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+          ],
+
+          // Playback Speed Toggle (0.5x Slow-Mo / 1x / 1.5x)
+          Tooltip(
+            message: 'Simulation Playback Speed (0.5x / 1x / 1.5x)',
+            child: InkWell(
+              onTap: notifier.cyclePlaybackSpeed,
+              borderRadius: BorderRadius.circular(9),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+                decoration: BoxDecoration(
+                  color: sim.playbackSpeed != 1.0
+                      ? const Color(0xFF7C3AED)
+                      : (night
+                          ? const Color(0xFF1E293B)
+                          : const Color(0xFFF1F5F9)),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Text(
+                  '${sim.playbackSpeed}×',
+                  style: GoogleFonts.outfit(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.bold,
+                    color: sim.playbackSpeed != 1.0
+                        ? Colors.white
+                        : (night ? Colors.white : const Color(0xFF334155)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 5),
+
+          // Day / Night Tactical Mode Toggle
+          _iconBtn(
+            icon: night ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+            tooltip: night ? 'Switch to Day Map' : 'Switch to Night Command Map',
+            color: night ? const Color(0xFFFACC15) : const Color(0xFF334155),
+            bg: night ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+            onTap: notifier.toggleNightMode,
+          ),
+          const SizedBox(width: 5),
+
+          // Live Police Status Badge (hidden on ultra-compact mobile header to avoid overflow)
+          if (!compact) ...[
+            InkWell(
+              onTap: () => context.push('/police-command'),
+              borderRadius: BorderRadius.circular(9),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                decoration: BoxDecoration(
+                  color: activePoliceCount > 0
+                      ? const Color(0xFF1D4ED8)
+                      : (night
+                          ? const Color(0xFF1E293B)
+                          : const Color(0xFFF1F5F9)),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.local_police_rounded,
+                      size: 13,
+                      color: activePoliceCount > 0
+                          ? Colors.white
+                          : (night ? Colors.white70 : const Color(0xFF475569)),
                     ),
-                    const SizedBox(width: 6),
-                    // Clean Vehicle Picker Button
-                    InkWell(
-                      onTap: _showVehiclePickerModal,
-                      borderRadius: BorderRadius.circular(10),
-                      child: Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: _showPopup
-                              ? Colors.white.withOpacity(0.22)
-                              : const Color(0xFFE45D3F),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Icon(Icons.tune_rounded,
-                            size: 16, color: Colors.white),
+                    const SizedBox(width: 4),
+                    Text(
+                      activePoliceCount > 0 ? 'DPO ($activePoliceCount)' : 'DPO OK',
+                      style: GoogleFonts.outfit(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: activePoliceCount > 0
+                            ? Colors.white
+                            : (night ? Colors.white70 : const Color(0xFF475569)),
                       ),
                     ),
                   ],
                 ),
               ),
             ),
+            const SizedBox(width: 5),
+          ],
+
+          // Play/Pause
+          _iconBtn(
+            icon: sim.isRunning
+                ? Icons.pause_rounded
+                : Icons.play_arrow_rounded,
+            tooltip: sim.isRunning ? 'Pause simulation' : 'Resume simulation',
+            color: sim.isRunning
+                ? (night ? Colors.white : const Color(0xFF0F172A))
+                : const Color(0xFF10B981),
+            bg: night ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+            onTap: notifier.togglePlayPause,
+          ),
+          const SizedBox(width: 4),
+
+          // Siren Sound Toggle
+          _iconBtn(
+            icon: _soundEnabled
+                ? Icons.volume_up_rounded
+                : Icons.volume_off_rounded,
+            tooltip: 'Toggle Police Siren Sound',
+            color: _soundEnabled
+                ? const Color(0xFF3B82F6)
+                : (night ? Colors.white54 : const Color(0xFF64748B)),
+            bg: night ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+            onTap: () {
+              setState(() => _soundEnabled = !_soundEnabled);
+              _syncSiren(sim);
+            },
+          ),
+          const SizedBox(width: 4),
+
+          // Reset Map
+          _iconBtn(
+            icon: Icons.refresh_rounded,
+            tooltip: 'Reset Sahiwal Simulation',
+            color: night ? Colors.white70 : const Color(0xFF475569),
+            bg: night ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+            onTap: notifier.resetSimulation,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActionStrip(
+    SimulationState sim,
+    SimulationNotifier notifier, {
+    required bool hasActiveCrash,
+    required bool hasActiveAttack,
+  }) {
+    final night = sim.isNightMode;
+    return SizedBox(
+      height: 36,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: [
+          // 0a. One-Click Smart Traffic & Accident Detection Demo Replay
+          InkWell(
+            onTap: notifier.runSmartTrafficAccidentScenario,
+            borderRadius: BorderRadius.circular(12),
+            child: _actionChip(
+              icon: Icons.play_circle_filled_rounded,
+              label: 'Smart Traffic Demo',
+              bg: const Color(0xFF059669),
+              fg: Colors.white,
+            ),
+          ),
+          const SizedBox(width: 6),
+
+          // 0b. Clear Road View Toggle (DEFAULT ON — hides canvas overlays so roads & cars stay unobstructed!)
+          InkWell(
+            onTap: notifier.toggleCleanRoadView,
+            borderRadius: BorderRadius.circular(12),
+            child: _actionChip(
+              icon: Icons.visibility_rounded,
+              label: sim.cleanRoadView ? 'Clear Road: ON' : 'Clear Road: OFF',
+              bg: sim.cleanRoadView
+                  ? const Color(0xFF0284C7)
+                  : (night ? const Color(0xFF0F172A) : Colors.white),
+              fg: sim.cleanRoadView
+                  ? Colors.white
+                  : (night ? Colors.white70 : const Color(0xFF334155)),
+              borderColor: sim.cleanRoadView
+                  ? const Color(0xFF0284C7)
+                  : (night ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
+            ),
+          ),
+          const SizedBox(width: 6),
+
+          // 0c. Guided One-Click Demo Scenarios (great for live FYP viva!)
+          PopupMenuButton<String>(
+            onSelected: notifier.runDemoScenario,
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'smart_traffic_accident',
+                child: Text(
+                    '1. Smart Traffic & Accident (N→S Green / E→W Red + 1122)'),
+              ),
+              PopupMenuItem(
+                value: 'normal',
+                child: Text('2. Calm Smart Traffic Corridor'),
+              ),
+              PopupMenuItem(
+                value: 'rear_speedup',
+                child: Text('3. Rear-Risk Autonomous Speed-Up (↑) + Follow Cam'),
+              ),
+              PopupMenuItem(
+                value: 'fake_roamer',
+                child: Text('4. Fake-Msg Roamer (Plate Alert + DPO Police)'),
+              ),
+              PopupMenuItem(
+                value: 'organic_crash',
+                child: Text('5. Reckless Collision → Auto-Stop + OBB-SAT Report'),
+              ),
+              PopupMenuItem(
+                value: 'verified_ambulance',
+                child: Text('6. Verified Ambulance Emergency Route (A* + Yield)'),
+              ),
+              PopupMenuItem(
+                value: 'fake_emergency_reject',
+                child: Text('7. Fake Emergency Vehicle Rejection (Invalid Token)'),
+              ),
+            ],
+            child: _actionChip(
+              icon: Icons.auto_awesome_rounded,
+              label: 'Demo Scenarios',
+              bg: const Color(0xFFE45D3F),
+              fg: Colors.white,
+            ),
+          ),
+          const SizedBox(width: 6),
+
+          // 1. Add Vehicle Menu (All 7 Section 4 categories)
+          PopupMenuButton<String>(
+            onSelected: (role) => notifier.addVehicle(role: role),
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                  value: 'civilian', child: Text('+ Add Civilian Car')),
+              PopupMenuItem(
+                  value: 'autonomous',
+                  child: Text('+ Add Autonomous Car (Speed Avoid)')),
+              PopupMenuItem(
+                  value: 'suspicious', child: Text('+ Add Suspicious Vehicle')),
+              PopupMenuItem(
+                  value: 'rogue', child: Text('+ Add Malicious / Rogue Car')),
+              PopupMenuItem(
+                  value: 'ambulance', child: Text('+ Add Rescue 1122 Ambulance')),
+              PopupMenuItem(
+                  value: 'police', child: Text('+ Add Sahiwal Police Patrol')),
+            ],
+            child: _actionChip(
+              icon: Icons.add_circle_outline_rounded,
+              label: 'Add Car (${sim.vehicles.length})',
+              bg: night ? const Color(0xFF1E293B) : const Color(0xFF0F172A),
+              fg: Colors.white,
+            ),
+          ),
+          const SizedBox(width: 6),
+
+          // 2. Autonomous Speed Variation Toggle
+          InkWell(
+            onTap: notifier.toggleAutonomousSpeedControl,
+            borderRadius: BorderRadius.circular(12),
+            child: _actionChip(
+              icon: Icons.speed_rounded,
+              label: sim.autonomousSpeedControl
+                  ? 'Auto Speed: ON'
+                  : 'Auto Speed: OFF',
+              bg: sim.autonomousSpeedControl
+                  ? const Color(0xFF7C3AED)
+                  : const Color(0xFFD97706),
+              fg: Colors.white,
+            ),
+          ),
+          const SizedBox(width: 6),
+
+          // 3. Trigger Network-Wide Fake-Msg Roaming Alert + Police Dispatch
+          PopupMenuButton<String>(
+            onSelected: (atk) => notifier.triggerAttack(attackType: atk),
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'Fake GPS / Position Spoofing',
+                child: Text('Fake GPS Roamer → Warn Area (Plate) + Police'),
+              ),
+              PopupMenuItem(
+                value: 'Fake Speed Broadcast (138 km/h)',
+                child: Text('Fake Speed Roamer → Warn Area (Plate) + Police'),
+              ),
+              PopupMenuItem(
+                value: 'Fake Emergency Beacon',
+                child: Text('Fake Emergency Roamer → Warn Area (Plate) + Police'),
+              ),
+            ],
+            child: _actionChip(
+              icon: Icons.bolt_rounded,
+              label: 'Fake Msg Roamer',
+              bg: const Color(0xFFDC2626),
+              fg: Colors.white,
+            ),
+          ),
+          const SizedBox(width: 6),
+
+          // 4. Spawn Autonomous Reckless Speeder
+          InkWell(
+            onTap: notifier.spawnRecklessDriverScenario,
+            borderRadius: BorderRadius.circular(12),
+            child: _actionChip(
+              icon: Icons.flash_on_rounded,
+              label: 'Reckless Speeder',
+              bg: const Color(0xFFEA580C),
+              fg: Colors.white,
+            ),
+          ),
+          const SizedBox(width: 6),
+
+          // 5. Toggle 50m V2V Rings for all cars
+          InkWell(
+            onTap: notifier.toggleShowAllRings,
+            borderRadius: BorderRadius.circular(12),
+            child: _actionChip(
+              icon: Icons.radar_rounded,
+              label: sim.showAllV2VRings ? '50m Rings: ALL' : '50m Ring: 1',
+              bg: night ? const Color(0xFF0F172A) : Colors.white,
+              fg: night ? Colors.white : const Color(0xFF334155),
+              borderColor:
+                  night ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
+            ),
+          ),
+          const SizedBox(width: 6),
+
+          // 6. Toggle 300m Situational Awareness Radar
+          InkWell(
+            onTap: notifier.toggle300mRadar,
+            borderRadius: BorderRadius.circular(12),
+            child: _actionChip(
+              icon: Icons.track_changes_rounded,
+              label: sim.show300mRadar ? '300m Radar: ON' : '300m Radar: OFF',
+              bg: sim.show300mRadar
+                  ? (night ? const Color(0xFF0C4A6E) : const Color(0xFFE0F2FE))
+                  : (night ? const Color(0xFF0F172A) : Colors.white),
+              fg: sim.show300mRadar
+                  ? (night ? const Color(0xFF7DD3FC) : const Color(0xFF0369A1))
+                  : (night ? Colors.white70 : const Color(0xFF475569)),
+              borderColor: sim.show300mRadar
+                  ? const Color(0xFF0EA5E9)
+                  : (night ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
+            ),
+          ),
+          const SizedBox(width: 6),
+
+          // 7. Toggle Autonomous Perception Cones & 3D Safety Boxes
+          InkWell(
+            onTap: notifier.togglePerceptionSensors,
+            borderRadius: BorderRadius.circular(12),
+            child: _actionChip(
+              icon: Icons.sensors_rounded,
+              label: sim.showPerceptionSensors ? 'AV Sensors: ON' : 'AV Sensors: OFF',
+              bg: sim.showPerceptionSensors
+                  ? (night ? const Color(0xFF164E63) : const Color(0xFFCFFAFE))
+                  : (night ? const Color(0xFF0F172A) : Colors.white),
+              fg: sim.showPerceptionSensors
+                  ? (night ? const Color(0xFF67E8F9) : const Color(0xFF0E7490))
+                  : (night ? Colors.white70 : const Color(0xFF475569)),
+              borderColor: sim.showPerceptionSensors
+                  ? const Color(0xFF06B6D4)
+                  : (night ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
+            ),
+          ),
+          const SizedBox(width: 6),
+
+          // 8. Toggle Clean Cinematic View vs Plate/Road Labels
+          InkWell(
+            onTap: notifier.toggleMapLabels,
+            borderRadius: BorderRadius.circular(12),
+            child: _actionChip(
+              icon: Icons.label_outline_rounded,
+              label: sim.showMapLabels ? 'Labels: ON' : 'Labels: OFF',
+              bg: sim.showMapLabels
+                  ? (night ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0))
+                  : (night ? const Color(0xFF0F172A) : Colors.white),
+              fg: night ? Colors.white : const Color(0xFF334155),
+              borderColor:
+                  night ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
+            ),
           ),
 
-          // 3. COMPACT ICON-FIRST BOTTOM DOCK (Minimal Text, Maximum Highway View)
-          Positioned(
-            bottom: 14,
-            left: 14,
-            right: 14,
-            child: Center(
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.95),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.08),
-                      blurRadius: 16,
-                      offset: const Offset(0, 4),
+          if (hasActiveCrash) ...[
+            const SizedBox(width: 6),
+            InkWell(
+              onTap: notifier.clearAccidents,
+              borderRadius: BorderRadius.circular(12),
+              child: _actionChip(
+                icon: Icons.cleaning_services_rounded,
+                label: 'Clear Accident',
+                bg: const Color(0xFF059669),
+                fg: Colors.white,
+              ),
+            ),
+          ],
+
+          if (hasActiveAttack) ...[
+            const SizedBox(width: 6),
+            InkWell(
+              onTap: notifier.clearAttacks,
+              borderRadius: BorderRadius.circular(12),
+              child: _actionChip(
+                icon: Icons.verified_user_rounded,
+                label: 'Resolve Attack',
+                bg: const Color(0xFF1D4ED8),
+                fg: Colors.white,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _signalDot(bool isGreen) {
+    final c = isGreen ? const Color(0xFF22C55E) : const Color(0xFFEF4444);
+    return Container(
+      width: 7,
+      height: 7,
+      decoration: BoxDecoration(
+        color: c,
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            color: c.withOpacity(0.65),
+            blurRadius: 4,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInteractiveMapCanvas(
+    SimulationState sim,
+    SimulationNotifier notifier, {
+    required bool isMobile,
+    required bool hasActiveCrash,
+    required bool hasActiveAttack,
+  }) {
+    final night = sim.isNightMode;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final canvasSize = Size(constraints.maxWidth, constraints.maxHeight);
+        final focus = sim.followSelectedCar
+            ? (sim.smoothCameraFocus ?? sim.selectedVehicle.position)
+            : null;
+        return Stack(
+          children: [
+            // Dual RepaintBoundary Simulation Canvas:
+            // Layer 1 (Static Map Twin) repaints ONLY on zoom/pan/theme/map change.
+            // Layer 2 (Dynamic Vehicle & Signal Overlay) animates smoothly at 60 FPS on top.
+            // ZERO logs, banners, or floating HUD boxes overlaid on top of the road!
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapUp: (details) {
+                final hit =
+                    _hitTestVehicle(details.localPosition, canvasSize, sim);
+                if (hit != null) {
+                  notifier.selectVehicle(hit.id);
+                }
+              },
+              onPanUpdate: (details) {
+                final tx = MapViewportTransform(
+                  canvasSize: canvasSize,
+                  map: sim.mapPreset,
+                  zoomLevel: sim.zoomLevel,
+                  focusWorldMeters: focus,
+                  panOffsetMeters: sim.panOffsetMeters,
+                );
+                notifier.panCameraBy(tx.screenDeltaToWorldDelta(details.delta));
+              },
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  RepaintBoundary(
+                    child: CustomPaint(
+                      size: canvasSize,
+                      painter: StaticSahiwalMapPainter(
+                        map: sim.mapPreset,
+                        isNightMode: sim.isNightMode,
+                        zoomLevel: sim.zoomLevel,
+                        focusWorldMeters: focus,
+                        panOffsetMeters: sim.panOffsetMeters,
+                        showMapLabels: sim.showMapLabels && !sim.cleanRoadView,
+                      ),
                     ),
-                  ],
-                ),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  physics: const BouncingScrollPhysics(),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _buildIconModeButton(
-                        icon: Icons.directions_car_rounded,
-                        label: 'Normal',
-                        color: const Color(0xFF059669),
-                        isSelected: _interactiveCarType == 'civilian',
-                        onTap: () =>
-                            _selectVehicleType('civilian', 'CIV-102', 60.0),
-                      ),
-                      const SizedBox(width: 6),
-                      _buildIconModeButton(
-                        icon: Icons.bolt_rounded,
-                        label: 'Attack',
-                        color: const Color(0xFFDC2626),
-                        isSelected: _interactiveCarType == 'speed_attack' ||
-                            _interactiveCarType == 'gps_spoof',
-                        onTap: () => _selectVehicleType(
-                            'speed_attack', 'ATK-707', 135.0),
-                      ),
-                      const SizedBox(width: 6),
-                      _buildIconModeButton(
-                        icon: Icons.local_hospital_rounded,
-                        label: 'Ambulance',
-                        color: const Color(0xFF0284C7),
-                        isSelected: _interactiveCarType == 'ambulance',
-                        onTap: () =>
-                            _selectVehicleType('ambulance', 'AMB-911', 85.0),
-                      ),
-                      const SizedBox(width: 6),
-                      _buildIconModeButton(
-                        icon: Icons.local_police_rounded,
-                        label: 'Police',
-                        color: const Color(0xFF1D4ED8),
-                        isSelected: _interactiveCarType == 'police',
-                        onTap: () =>
-                            _selectVehicleType('police', 'POL-601', 92.0),
-                      ),
-                      const SizedBox(width: 6),
-                      _buildIconModeButton(
-                        icon: Icons.local_fire_department_rounded,
-                        label: 'Fire',
-                        color: const Color(0xFFB91C1C),
-                        isSelected: _interactiveCarType == 'fire',
-                        onTap: () =>
-                            _selectVehicleType('fire', 'FIRE-16', 78.0),
-                      ),
-                      const SizedBox(width: 6),
-                      _buildIconModeButton(
-                        icon: Icons.gpp_bad_rounded,
-                        label: 'Fake',
-                        color: const Color(0xFF7F1D1D),
-                        isSelected: _interactiveCarType == 'fake_emergency',
-                        onTap: () => _selectVehicleType(
-                            'fake_emergency', 'FAKE-509', 98.0),
-                      ),
-                    ],
+                  ),
+                  RepaintBoundary(
+                    child: AnimatedBuilder(
+                      animation: _pulseController,
+                      builder: (context, _) {
+                        return CustomPaint(
+                          size: canvasSize,
+                          painter: DynamicVanetOverlayPainter(
+                            sim: sim,
+                            pulsePhase: _pulseController.value,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Subtle outer frame border glow when Crash or Attack is active (never blocks road)
+            if (hasActiveCrash || hasActiveAttack)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: AnimatedBuilder(
+                    animation: _pulseController,
+                    builder: (_, __) {
+                      final alpha = 0.20 +
+                          0.35 * (0.5 - (_pulseController.value - 0.5).abs());
+                      return Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: (hasActiveCrash
+                                    ? const Color(0xFFEA580C)
+                                    : const Color(0xFFDC2626))
+                                .withOpacity(alpha.clamp(0.15, 0.70).toDouble()),
+                            width: 2.5,
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),
+
+            // Bottom-Right Compact Interactive Camera Controls (tucked cleanly at corner edge)
+            Positioned(
+              bottom: isMobile ? 140 : 12,
+              right: 10,
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: (night ? const Color(0xFF0F172A) : Colors.white)
+                      .withOpacity(0.92),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: night
+                        ? const Color(0xFF334155)
+                        : const Color(0xFFCBD5E1),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.12),
+                      blurRadius: 8,
+                    ),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _camBtn(
+                      icon: Icons.my_location_rounded,
+                      tooltip: sim.followSelectedCar
+                          ? 'Unlock Follow Camera'
+                          : 'Follow Selected Car',
+                      active: sim.followSelectedCar,
+                      night: night,
+                      onTap: notifier.toggleFollowCar,
+                    ),
+                    const SizedBox(height: 3),
+                    // Direct Zoom Presets: 1x City / 1.8x Sector / 2.4x Street
+                    _zoomPresetBtn(
+                      label: '1×',
+                      active: (sim.zoomLevel - 1.0).abs() < 0.25,
+                      night: night,
+                      onTap: () => notifier.setZoomLevel(1.0),
+                    ),
+                    const SizedBox(height: 2),
+                    _zoomPresetBtn(
+                      label: '1.8×',
+                      active: sim.zoomLevel >= 1.25 && sim.zoomLevel < 2.1,
+                      night: night,
+                      onTap: () => notifier.setZoomLevel(1.8),
+                    ),
+                    const SizedBox(height: 2),
+                    _zoomPresetBtn(
+                      label: '2.4×',
+                      active: sim.zoomLevel >= 2.1,
+                      night: night,
+                      onTap: () => notifier.setZoomLevel(2.4),
+                    ),
+                    const SizedBox(height: 3),
+                    _camBtn(
+                      icon: Icons.add_rounded,
+                      tooltip: 'Zoom In',
+                      active: false,
+                      night: night,
+                      onTap: notifier.zoomIn,
+                    ),
+                    const SizedBox(height: 3),
+                    _camBtn(
+                      icon: Icons.remove_rounded,
+                      tooltip: 'Zoom Out',
+                      active: false,
+                      night: night,
+                      onTap: notifier.zoomOut,
+                    ),
+                    if (sim.zoomLevel > 1.05 ||
+                        sim.followSelectedCar ||
+                        sim.panOffsetMeters != Offset.zero) ...[
+                      const SizedBox(height: 3),
+                      _camBtn(
+                        icon: Icons.fit_screen_rounded,
+                        tooltip: 'Reset Camera View',
+                        active: false,
+                        night: night,
+                        onTap: notifier.resetCamera,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _zoomPresetBtn({
+    required String label,
+    required bool active,
+    required bool night,
+    required VoidCallback onTap,
+  }) {
+    return Tooltip(
+      message: 'Set Map Zoom to $label',
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(7),
+        child: Container(
+          width: 28,
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: active
+                ? const Color(0xFF0EA5E9)
+                : (night ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9)),
+            borderRadius: BorderRadius.circular(7),
+          ),
+          child: Text(
+            label,
+            style: GoogleFonts.outfit(
+              fontSize: 9.0,
+              fontWeight: FontWeight.w800,
+              color: active
+                  ? Colors.white
+                  : (night ? Colors.white70 : const Color(0xFF334155)),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _camBtn({
+    required IconData icon,
+    required String tooltip,
+    required bool active,
+    required bool night,
+    required VoidCallback onTap,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: active
+                ? const Color(0xFF7C3AED)
+                : (night ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9)),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(
+            icon,
+            size: 15,
+            color: active
+                ? Colors.white
+                : (night ? Colors.white : const Color(0xFF334155)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _actionChip({
+    required IconData icon,
+    required String label,
+    required Color bg,
+    required Color fg,
+    Color? borderColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(12),
+        border: borderColor != null ? Border.all(color: borderColor) : null,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: fg),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: GoogleFonts.outfit(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: fg,
             ),
           ),
         ],
@@ -652,870 +1134,27 @@ class _DriverMapScreenState extends ConsumerState<DriverMapScreen>
     );
   }
 
-  String get _shortStatusText {
-    if (_isEmergencyBraking) return 'Emergency Brake!';
-    if (_isVerifiedEmergency) {
-      final tag = _interactiveCarType == 'police'
-          ? 'Police'
-          : (_interactiveCarType == 'fire' ? 'Fire Brigade' : 'Ambulance');
-      return 'Yielding for $tag';
-    }
-    if (_interactiveCarType == 'fake_emergency') return 'Fake Siren Blocked';
-    if (_isDodging) {
-      return _hostLaneIndex < 0 ? 'Dodging Left' : 'Dodging Right';
-    }
-    if (_liveTrustScore < 40.0) return 'Malicious Node Tracked';
-    return 'Safe Cruise';
-  }
-
-  Widget _buildIconModeButton({
+  Widget _iconBtn({
     required IconData icon,
-    required String label,
+    required String tooltip,
     required Color color,
-    required bool isSelected,
+    required Color bg,
     required VoidCallback onTap,
   }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: EdgeInsets.symmetric(
-            horizontal: isSelected ? 11 : 9, vertical: 7),
-        decoration: BoxDecoration(
-          color: isSelected ? color : const Color(0xFFF8FAFC),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: isSelected ? color : const Color(0xFFE2E8F0),
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(9),
+        child: Container(
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(9),
           ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon,
-                size: 16, color: isSelected ? Colors.white : color),
-            if (isSelected) ...[
-              const SizedBox(width: 5),
-              Text(
-                label,
-                style: GoogleFonts.outfit(
-                  color: Colors.white,
-                  fontSize: 11.0,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ],
+          child: Icon(icon, size: 16, color: color),
         ),
       ),
     );
   }
-
-  void _showVehiclePickerModal() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        return SafeArea(
-          child: SingleChildScrollView(
-            physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Select Scenario Vehicle',
-                  style: GoogleFonts.outfit(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: const Color(0xFF0F172A)),
-                ),
-                const SizedBox(height: 12),
-                _pickerOption(
-                  icon: Icons.speed_rounded,
-                  color: const Color(0xFFDC2626),
-                  title: 'Speed Anomaly (ATK-707)',
-                  subtitle: '140 km/h · Trust 25% (Untrusted)',
-                  onTap: () {
-                    _selectVehicleType('speed_attack', 'ATK-707', 140.0);
-                    Navigator.pop(ctx);
-                  },
-                ),
-                _pickerOption(
-                  icon: Icons.gps_off_rounded,
-                  color: const Color(0xFF991B1B),
-                  title: 'GPS Spoofer (GHOST-909)',
-                  subtitle: 'Position Falsification · Trust 15%',
-                  onTap: () {
-                    _selectVehicleType('gps_spoof', 'GHOST-909', 70.0);
-                    Navigator.pop(ctx);
-                  },
-                ),
-                _pickerOption(
-                  icon: Icons.local_hospital_rounded,
-                  color: const Color(0xFF0284C7),
-                  title: 'Ambulance (AMB-1122)',
-                  subtitle: 'PKI Verified · Trust 99%',
-                  onTap: () {
-                    _selectVehicleType('ambulance', 'AMB-1122', 95.0);
-                    Navigator.pop(ctx);
-                  },
-                ),
-                _pickerOption(
-                  icon: Icons.local_police_rounded,
-                  color: const Color(0xFF1D4ED8),
-                  title: 'Police Patrol (POL-601)',
-                  subtitle: 'PKI Verified · Trust 97%',
-                  onTap: () {
-                    _selectVehicleType('police', 'POL-601', 92.0);
-                    Navigator.pop(ctx);
-                  },
-                ),
-                _pickerOption(
-                  icon: Icons.local_fire_department_rounded,
-                  color: const Color(0xFFB91C1C),
-                  title: 'Fire Brigade (FIRE-16)',
-                  subtitle: 'PKI Verified · Trust 98%',
-                  onTap: () {
-                    _selectVehicleType('fire', 'FIRE-16', 78.0);
-                    Navigator.pop(ctx);
-                  },
-                ),
-                _pickerOption(
-                  icon: Icons.gpp_bad_rounded,
-                  color: const Color(0xFF7F1D1D),
-                  title: 'Fake Emergency (FAKE-509)',
-                  subtitle: 'Invalid Token · Rejected (Trust 20%)',
-                  onTap: () {
-                    _selectVehicleType('fake_emergency', 'FAKE-509', 98.0);
-                    Navigator.pop(ctx);
-                  },
-                ),
-                _pickerOption(
-                  icon: Icons.check_circle_rounded,
-                  color: const Color(0xFF059669),
-                  title: 'Normal Car (CIV-204)',
-                  subtitle: 'Compliant Telemetry · Trust 94%',
-                  onTap: () {
-                    _selectVehicleType('civilian', 'CIV-204', 55.0);
-                    Navigator.pop(ctx);
-                  },
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _pickerOption({
-    required IconData icon,
-    required Color color,
-    required String title,
-    required String subtitle,
-    required VoidCallback onTap,
-  }) {
-    return ListTile(
-      dense: true,
-      contentPadding: EdgeInsets.zero,
-      leading: CircleAvatar(
-        radius: 18,
-        backgroundColor: color.withOpacity(0.12),
-        child: Icon(icon, color: color, size: 18),
-      ),
-      title: Text(title,
-          style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 13)),
-      subtitle: Text(subtitle,
-          style:
-              GoogleFonts.outfit(fontSize: 11, color: const Color(0xFF64748B))),
-      trailing: const Icon(Icons.arrow_forward_ios_rounded,
-          size: 14, color: Color(0xFF94A3B8)),
-      onTap: onTap,
-    );
-  }
-}
-
-// ============================================================================
-// Real-Time VANET Interactive Highway Custom Painter
-// ============================================================================
-class _VanetInteractivePainter extends CustomPainter {
-  final double cycle;
-  final double trainedCarX;
-  final double trainedCarSpeed;
-  final bool isBraking;
-  final bool isDodging;
-  final int dodgeDirection;
-  final Offset testCarPos;
-  final String testCarType;
-  final String testCarLabel;
-  final double testCarTrust;
-  final String activeControl;
-  final String? currentlyDragging;
-  final double baseTrust;
-
-  _VanetInteractivePainter({
-    required this.cycle,
-    required this.trainedCarX,
-    required this.trainedCarSpeed,
-    required this.isBraking,
-    required this.isDodging,
-    required this.dodgeDirection,
-    required this.testCarPos,
-    required this.testCarType,
-    required this.testCarLabel,
-    required this.testCarTrust,
-    required this.activeControl,
-    required this.currentlyDragging,
-    required this.baseTrust,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final cx = size.width * 0.5;
-    final animSpeed = isBraking ? 0.0 : (trainedCarSpeed / 60.0);
-    final animPhase = (cycle * animSpeed) % 1.0;
-
-    // 1. Soft Smart-City Landscaped Terrain Gradient
-    final bgRect = Rect.fromLTWH(0, 0, size.width, size.height);
-    final bgPaint = Paint()
-      ..shader = const LinearGradient(
-        colors: [Color(0xFFECFDF5), Color(0xFFD1FAE5), Color(0xFFECFDF5)],
-        begin: Alignment.centerLeft,
-        end: Alignment.centerRight,
-      ).createShader(bgRect);
-    canvas.drawRect(bgRect, bgPaint);
-
-    // 2. Clean 2-Lane Smart V2X Highway
-    final double roadWidth = math.min(size.width * 0.80, 290.0);
-    final double laneWidth = roadWidth / 2.0;
-    final double leftEdge = cx - roadWidth * 0.5;
-    final double rightEdge = cx + roadWidth * 0.5;
-
-    // Outer Paved Shoulder & Soft Drop Shadow
-    final shoulderRect = Rect.fromCenter(
-      center: Offset(cx, size.height * 0.5),
-      width: roadWidth + 24.0,
-      height: size.height,
-    );
-    canvas.drawRect(shoulderRect, Paint()..color = const Color(0xFF94A3B8));
-
-    // Main Rich Asphalt Surface (Subtle Horizontal Gradient for Depth)
-    final roadRect = Rect.fromCenter(
-      center: Offset(cx, size.height * 0.5),
-      width: roadWidth,
-      height: size.height,
-    );
-    final asphaltPaint = Paint()
-      ..shader = const LinearGradient(
-        colors: [Color(0xFF1E293B), Color(0xFF334155), Color(0xFF1E293B)],
-        begin: Alignment.centerLeft,
-        end: Alignment.centerRight,
-      ).createShader(roadRect);
-    canvas.drawRect(roadRect, asphaltPaint);
-
-    // Crisp Metallic Highway Curbs + Solid White Edge Markings
-    final curbPaint = Paint()
-      ..color = const Color(0xFFE2E8F0)
-      ..strokeWidth = 3.5;
-    canvas.drawLine(Offset(leftEdge - 12, 0), Offset(leftEdge - 12, size.height), curbPaint);
-    canvas.drawLine(Offset(rightEdge + 12, 0), Offset(rightEdge + 12, size.height), curbPaint);
-
-    final edgeStripePaint = Paint()
-      ..color = const Color(0xFFF8FAFC).withOpacity(0.85)
-      ..strokeWidth = 2.5;
-    canvas.drawLine(Offset(leftEdge + 6, 0), Offset(leftEdge + 6, size.height), edgeStripePaint);
-    canvas.drawLine(Offset(rightEdge - 6, 0), Offset(rightEdge - 6, size.height), edgeStripePaint);
-
-    // 3. Roadside Trees & Smart V2I RSU Communication Towers
-    _drawRoadsideScenery(canvas, size, leftEdge - 12, rightEdge + 12, animPhase);
-
-    // 4. Two-Way Yellow Center Highway Divider (Separates Opposite Directions)
-    _drawMovingDashedLine(canvas, cx, size.height, animPhase);
-
-    // 5. Two-Way Directional Lane Arrows:
-    //    Left Lane = Oncoming Traffic (↓ DOWN), Right Lane = Host Traffic (↑ UP)
-    _drawDirectionalArrows(canvas, cx - laneWidth * 0.5, size.height, animPhase,
-        pointingDown: true);
-    _drawDirectionalArrows(canvas, cx + laneWidth * 0.5, size.height, animPhase,
-        pointingDown: false);
-
-    // 6. Positions
-    final playerPos = Offset(cx + trainedCarX, size.height * 0.55);
-
-    // 7. Draw 360-Degree AI Perception Scanner from Host
-    _drawAiPerceptionScanner(canvas, playerPos, testCarPos, cycle);
-
-    // 8. Distance & Target Vector Line
-    _drawTargetVectorLine(canvas, playerPos, testCarPos, testCarTrust);
-
-    // 8. Draw Trained Solo Host Vehicle (Host) - Purple-Blue
-    _drawHostCar(
-      canvas: canvas,
-      pos: playerPos,
-      bodyColor: const Color(0xFF7C3AED),
-      roofColor: const Color(0xFF4F46E5),
-      label: 'Host',
-      isBraking: isBraking,
-      isDodging: isDodging,
-      dodgeDirection: dodgeDirection,
-      isSelected: activeControl == 'host',
-      isBeingDragged: currentlyDragging == 'host',
-    );
-
-    // 9. Draw Challenger Test Vehicle
-    if (testCarType == 'ambulance') {
-      _drawAmbulance(
-        canvas: canvas,
-        pos: testCarPos,
-        label: testCarLabel,
-        isSelected: activeControl == 'challenger',
-        isBeingDragged: currentlyDragging == 'challenger',
-      );
-    } else if (testCarType == 'police') {
-      _drawPoliceCar(
-        canvas: canvas,
-        pos: testCarPos,
-        label: testCarLabel,
-        cycle: cycle,
-      );
-    } else if (testCarType == 'fire') {
-      _drawFireTruck(
-        canvas: canvas,
-        pos: testCarPos,
-        label: testCarLabel,
-        cycle: cycle,
-      );
-    } else {
-      _drawTestCar(
-        canvas: canvas,
-        pos: testCarPos,
-        label: testCarLabel,
-        trustScore: testCarTrust,
-        isSelected: activeControl == 'challenger',
-        isBeingDragged: currentlyDragging == 'challenger',
-        type: testCarType,
-      );
-    }
-  }
-
-  // --- Dynamic AI Perception Scanner ---
-  void _drawAiPerceptionScanner(
-      Canvas canvas, Offset host, Offset target, double anim) {
-    final radarPaint = Paint()
-      ..color = const Color(0xFF7C3AED).withOpacity(0.08)
-      ..style = PaintingStyle.fill;
-
-    canvas.drawCircle(host, 160.0, radarPaint);
-
-    final pulseRadius = 60.0 + (anim * 100.0);
-    final wavePaint = Paint()
-      ..color = (testCarTrust < 40
-              ? const Color(0xFFDC2626)
-              : const Color(0xFF7C3AED))
-          .withOpacity(((1.0 - anim) * 0.45).clamp(0.0, 1.0))
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0;
-    canvas.drawCircle(host, pulseRadius, wavePaint);
-  }
-
-  // --- Target Telemetry Vector Line ---
-  void _drawTargetVectorLine(
-      Canvas canvas, Offset host, Offset target, double trust) {
-    final color = trust >= 75
-        ? const Color(0xFF059669)
-        : (trust >= 40 ? const Color(0xFFEA580C) : const Color(0xFFDC2626));
-    final linePaint = Paint()
-      ..color = color.withOpacity(0.6)
-      ..strokeWidth = 1.5
-      ..style = PaintingStyle.stroke;
-
-    canvas.drawLine(host, target, linePaint);
-
-    final mid =
-        Offset((host.dx + target.dx) * 0.5, (host.dy + target.dy) * 0.5);
-    final distMeters = (math.sqrt(math.pow(target.dx - host.dx, 2) +
-                math.pow(target.dy - host.dy, 2)) /
-            4.5)
-        .clamp(2.0, 150.0);
-
-    final tp = TextPainter(
-      text: TextSpan(
-        text: '${distMeters.toStringAsFixed(1)}m',
-        style: GoogleFonts.outfit(
-            color: color, fontSize: 10, fontWeight: FontWeight.bold),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-
-    final bgRect = Rect.fromCenter(
-        center: mid, width: tp.width + 12, height: tp.height + 6);
-    canvas.drawRRect(RRect.fromRectAndRadius(bgRect, const Radius.circular(4)),
-        Paint()..color = Colors.white);
-    tp.paint(canvas, mid.translate(-tp.width * 0.5, -tp.height * 0.5));
-  }
-
-  // --- Host Car Painter ---
-  void _drawHostCar({
-    required Canvas canvas,
-    required Offset pos,
-    required Color bodyColor,
-    required Color roofColor,
-    required String label,
-    required bool isBraking,
-    required bool isDodging,
-    required int dodgeDirection,
-    required bool isSelected,
-    required bool isBeingDragged,
-  }) {
-    const double w = 44.0;
-    const double h = 70.0;
-
-    // Selection / Touch Halo Ring
-    if (isSelected || isBeingDragged) {
-      canvas.drawCircle(
-        pos,
-        48.0,
-        Paint()
-          ..color = const Color(0xFF7C3AED).withOpacity(0.35)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.5,
-      );
-    }
-
-    // Drop Shadow
-    canvas.drawOval(
-      Rect.fromCenter(
-          center: pos.translate(0, 5), width: w * 1.25, height: h * 0.95),
-      Paint()..color = Colors.black26,
-    );
-
-    // Chassis
-    final bodyRRect = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: pos, width: w, height: h),
-      const Radius.circular(8),
-    );
-    canvas.drawRRect(bodyRRect, Paint()..color = bodyColor);
-    canvas.drawRRect(
-      bodyRRect,
-      Paint()
-        ..color = isBraking ? const Color(0xFFDC2626) : Colors.white60
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = isBraking ? 2.5 : 1.2,
-    );
-
-    // Roof & Glass
-    final roofRRect = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: pos, width: w * 0.68, height: h * 0.52),
-      const Radius.circular(4),
-    );
-    canvas.drawRRect(roofRRect, Paint()..color = roofColor);
-
-    // V2X Shark Antenna
-    canvas.drawCircle(
-        Offset(pos.dx, pos.dy + 8), 3.0, Paint()..color = Colors.white);
-
-    // Headlights
-    canvas.drawCircle(Offset(pos.dx - 13, pos.dy - (h * 0.42)), 3.5,
-        Paint()..color = const Color(0xFFFEF08A));
-    canvas.drawCircle(Offset(pos.dx + 13, pos.dy - (h * 0.42)), 3.5,
-        Paint()..color = const Color(0xFFFEF08A));
-
-    // Emergency Brake Lights
-    if (isBraking) {
-      final brakePaint = Paint()
-        ..color = const Color(0xFFFF0000)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
-      canvas.drawCircle(
-          Offset(pos.dx - 14, pos.dy + (h * 0.42)), 6.0, brakePaint);
-      canvas.drawCircle(
-          Offset(pos.dx + 14, pos.dy + (h * 0.42)), 6.0, brakePaint);
-    }
-
-    // Turn Signal Indicators during Dodge
-    if (isDodging) {
-      final blinkX = dodgeDirection < 0 ? (pos.dx - 18) : (pos.dx + 18);
-      canvas.drawCircle(
-        Offset(blinkX, pos.dy - (h * 0.3)),
-        6.0,
-        Paint()
-          ..color = const Color(0xFFF59E0B)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
-      );
-    }
-
-    // Badge
-    _drawBadge(canvas, pos.translate(0, -h * 0.68), label, bodyColor);
-  }
-
-  // --- Challenger Test Vehicle Painter ---
-  void _drawTestCar({
-    required Canvas canvas,
-    required Offset pos,
-    required String label,
-    required double trustScore,
-    required bool isSelected,
-    required bool isBeingDragged,
-    required String type,
-  }) {
-    const double w = 42.0;
-    const double h = 68.0;
-
-    final color = trustScore >= 75
-        ? const Color(0xFF059669)
-        : (trustScore >= 40
-            ? const Color(0xFFD97706)
-            : const Color(0xFFDC2626));
-
-    // Selection / Dragging Halo Ring
-    if (isSelected || isBeingDragged) {
-      canvas.drawCircle(
-        pos,
-        48.0,
-        Paint()
-          ..color = color.withOpacity(0.35)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.5,
-      );
-    }
-
-    // Drop Shadow
-    canvas.drawOval(
-      Rect.fromCenter(
-          center: pos.translate(0, 5), width: w * 1.25, height: h * 0.95),
-      Paint()..color = Colors.black26,
-    );
-
-    // Chassis
-    final bodyRRect = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: pos, width: w, height: h),
-      const Radius.circular(8),
-    );
-    canvas.drawRRect(bodyRRect, Paint()..color = color);
-
-    // Roof Glass
-    final roofRRect = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: pos, width: w * 0.68, height: h * 0.52),
-      const Radius.circular(4),
-    );
-    canvas.drawRRect(roofRRect, Paint()..color = Colors.black87);
-
-    // Tail / Head lights
-    canvas.drawCircle(Offset(pos.dx - 13, pos.dy - (h * 0.42)), 3.5,
-        Paint()..color = const Color(0xFFFEF08A));
-    canvas.drawCircle(Offset(pos.dx + 13, pos.dy - (h * 0.42)), 3.5,
-        Paint()..color = const Color(0xFFFEF08A));
-
-    // Floating Badge (Short & Clean)
-    _drawBadge(canvas, pos.translate(0, -h * 0.68), label, color);
-  }
-
-  // --- Ambulance Painter ---
-  void _drawAmbulance({
-    required Canvas canvas,
-    required Offset pos,
-    required String label,
-    required bool isSelected,
-    required bool isBeingDragged,
-  }) {
-    const double w = 48.0;
-    const double h = 82.0;
-
-    // Drop Shadow
-    canvas.drawOval(
-      Rect.fromCenter(
-          center: pos.translate(0, 6), width: w * 1.25, height: h * 0.95),
-      Paint()..color = Colors.black38,
-    );
-
-    // Body
-    final bodyRRect = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: pos, width: w, height: h),
-      const Radius.circular(8),
-    );
-    canvas.drawRRect(bodyRRect, Paint()..color = Colors.white);
-    canvas.drawRRect(
-        bodyRRect,
-        Paint()
-          ..color = const Color(0xFFDC2626)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.0);
-
-    // Red Cross
-    final crossPaint = Paint()..color = const Color(0xFFDC2626);
-    canvas.drawRect(
-        Rect.fromCenter(center: pos, width: 7, height: 24), crossPaint);
-    canvas.drawRect(
-        Rect.fromCenter(center: pos, width: 24, height: 7), crossPaint);
-
-    // Siren
-    canvas.drawCircle(
-      Offset(pos.dx, pos.dy - 16),
-      8.0,
-      Paint()
-        ..color = const Color(0xFF0284C7)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
-    );
-
-    _drawBadge(
-        canvas, pos.translate(0, -h * 0.68), label, const Color(0xFFDC2626));
-  }
-
-  // --- Police Patrol Car Painter (Navy/White + Flashing Red/Blue Lightbar) ---
-  void _drawPoliceCar({
-    required Canvas canvas,
-    required Offset pos,
-    required String label,
-    required double cycle,
-  }) {
-    const double w = 44.0;
-    const double h = 74.0;
-
-    // Drop Shadow
-    canvas.drawOval(
-      Rect.fromCenter(
-          center: pos.translate(0, 5), width: w * 1.25, height: h * 0.95),
-      Paint()..color = Colors.black38,
-    );
-
-    // Dark Navy Chassis
-    final bodyRRect = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: pos, width: w, height: h),
-      const Radius.circular(8),
-    );
-    canvas.drawRRect(bodyRRect, Paint()..color = const Color(0xFF0F172A));
-    canvas.drawRRect(
-      bodyRRect,
-      Paint()
-        ..color = const Color(0xFF3B82F6)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.8,
-    );
-
-    // White Police Center Stripe / Doors
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(center: pos, width: w - 6, height: h * 0.42),
-        const Radius.circular(4),
-      ),
-      Paint()..color = Colors.white,
-    );
-
-    // Alternating Flashing Red/Blue Police Lightbar
-    final flashToggle = ((cycle * 30).floor() % 2) == 0;
-    canvas.drawCircle(
-      Offset(pos.dx - 9, pos.dy - 6),
-      6.5,
-      Paint()
-        ..color =
-            flashToggle ? const Color(0xFFEF4444) : const Color(0xFF2563EB)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
-    );
-    canvas.drawCircle(
-      Offset(pos.dx + 9, pos.dy - 6),
-      6.5,
-      Paint()
-        ..color =
-            flashToggle ? const Color(0xFF2563EB) : const Color(0xFFEF4444)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
-    );
-
-    // Headlights
-    canvas.drawCircle(Offset(pos.dx - 13, pos.dy - (h * 0.42)), 3.5,
-        Paint()..color = const Color(0xFFFEF08A));
-    canvas.drawCircle(Offset(pos.dx + 13, pos.dy - (h * 0.42)), 3.5,
-        Paint()..color = const Color(0xFFFEF08A));
-
-    _drawBadge(
-        canvas, pos.translate(0, -h * 0.68), label, const Color(0xFF1D4ED8));
-  }
-
-  // --- Fire Brigade Truck Painter ---
-  void _drawFireTruck({
-    required Canvas canvas,
-    required Offset pos,
-    required String label,
-    required double cycle,
-  }) {
-    const double w = 50.0;
-    const double h = 88.0;
-
-    // Drop Shadow
-    canvas.drawOval(
-      Rect.fromCenter(
-          center: pos.translate(0, 6), width: w * 1.25, height: h * 0.95),
-      Paint()..color = Colors.black38,
-    );
-
-    // Bright Red Engine Body
-    final bodyRRect = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: pos, width: w, height: h),
-      const Radius.circular(7),
-    );
-    canvas.drawRRect(bodyRRect, Paint()..color = const Color(0xFFDC2626));
-    canvas.drawRRect(
-      bodyRRect,
-      Paint()
-        ..color = const Color(0xFFFDE047)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6,
-    );
-
-    // Metallic Ladder on Top
-    final ladderPaint = Paint()
-      ..color = const Color(0xFFE2E8F0)
-      ..strokeWidth = 2.2;
-    canvas.drawLine(
-        Offset(pos.dx - 7, pos.dy - 14), Offset(pos.dx - 7, pos.dy + 34), ladderPaint);
-    canvas.drawLine(
-        Offset(pos.dx + 7, pos.dy - 14), Offset(pos.dx + 7, pos.dy + 34), ladderPaint);
-    for (double y = -8; y <= 28; y += 9) {
-      canvas.drawLine(
-          Offset(pos.dx - 7, pos.dy + y), Offset(pos.dx + 7, pos.dy + y), ladderPaint);
-    }
-
-    // Flashing Amber/Red Emergency Beacon
-    final pulse = ((cycle * 24).floor() % 2) == 0;
-    canvas.drawCircle(
-      Offset(pos.dx, pos.dy - 26),
-      8.0,
-      Paint()
-        ..color = pulse ? const Color(0xFFFACC15) : const Color(0xFFEF4444)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
-    );
-
-    _drawBadge(
-        canvas, pos.translate(0, -h * 0.66), label, const Color(0xFFB91C1C));
-  }
-
-  // --- Badge Helper ---
-  void _drawBadge(Canvas canvas, Offset center, String text, Color color) {
-    final tp = TextPainter(
-      text: TextSpan(
-        text: text,
-        style: GoogleFonts.outfit(
-            color: color, fontSize: 10.0, fontWeight: FontWeight.bold),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-
-    final pillRect = Rect.fromCenter(
-        center: center, width: tp.width + 16, height: tp.height + 7);
-    canvas.drawRRect(
-        RRect.fromRectAndRadius(pillRect, const Radius.circular(6)),
-        Paint()..color = Colors.white);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(pillRect, const Radius.circular(6)),
-      Paint()
-        ..color = color.withOpacity(0.5)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2,
-    );
-
-    tp.paint(canvas, center.translate(-tp.width * 0.5, -tp.height * 0.5));
-  }
-
-  void _drawRoadsideScenery(
-      Canvas canvas, Size size, double leftBoundary, double rightBoundary, double anim) {
-    const double spacing = 180.0;
-    final double offset = (anim * spacing * 3.0) % spacing;
-
-    final treeOuter = Paint()..color = const Color(0xFF10B981).withOpacity(0.28);
-    final treeInner = Paint()..color = const Color(0xFF059669).withOpacity(0.38);
-    final rsuPolePaint = Paint()..color = const Color(0xFF475569);
-    final rsuGlowPaint = Paint()
-      ..color = const Color(0xFF38BDF8).withOpacity(0.45)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
-
-    int idx = 0;
-    for (double y = -spacing + offset; y < size.height + spacing; y += spacing) {
-      // Left verge trees (if space exists)
-      if (leftBoundary > 28) {
-        final tx = math.max(18.0, leftBoundary - 28.0);
-        canvas.drawCircle(Offset(tx, y), 16.0, treeOuter);
-        canvas.drawCircle(Offset(tx - 2, y - 2), 9.5, treeInner);
-
-        // Alternate RSU Smart V2I Node on left shoulder
-        if (idx % 2 == 0) {
-          final rsuPos = Offset(leftBoundary - 8.0, y + spacing * 0.5);
-          canvas.drawCircle(rsuPos, 6.0, rsuGlowPaint);
-          canvas.drawCircle(rsuPos, 3.5, rsuPolePaint);
-        }
-      }
-
-      // Right verge trees (if space exists)
-      if (size.width - rightBoundary > 28) {
-        final tx = math.min(size.width - 18.0, rightBoundary + 28.0);
-        canvas.drawCircle(Offset(tx, y + 60.0), 15.0, treeOuter);
-        canvas.drawCircle(Offset(tx + 2, y + 58.0), 8.5, treeInner);
-
-        // Alternate RSU Smart V2I Node on right shoulder
-        if (idx % 2 == 1) {
-          final rsuPos = Offset(rightBoundary + 8.0, y + spacing * 0.5);
-          canvas.drawCircle(rsuPos, 6.0, rsuGlowPaint);
-          canvas.drawCircle(rsuPos, 3.5, rsuPolePaint);
-        }
-      }
-      idx++;
-    }
-  }
-
-  void _drawMovingDashedLine(
-      Canvas canvas, double x, double height, double anim) {
-    final dashPaint = Paint()
-      ..color = const Color(0xFFFACC15).withOpacity(0.90)
-      ..strokeWidth = 2.6
-      ..strokeCap = StrokeCap.round;
-    const double dashLen = 28.0;
-    const double gap = 22.0;
-    final double offset = (anim * 250.0) % (dashLen + gap);
-
-    // Parallel Two-Way Yellow Center Highway Lines
-    for (double y = -dashLen + offset; y < height; y += (dashLen + gap)) {
-      canvas.drawLine(Offset(x - 3.0, y), Offset(x - 3.0, y + dashLen), dashPaint);
-      canvas.drawLine(Offset(x + 3.0, y), Offset(x + 3.0, y + dashLen), dashPaint);
-    }
-  }
-
-  void _drawDirectionalArrows(
-      Canvas canvas, double laneCx, double height, double anim,
-      {required bool pointingDown}) {
-    final arrowPaint = Paint()
-      ..color = Colors.white.withOpacity(0.22)
-      ..strokeWidth = 2.4
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-
-    const double spacing = 220.0;
-    final double offset = (anim * spacing * 2.0) % spacing;
-
-    for (double y = -spacing + offset; y < height + spacing; y += spacing) {
-      if (pointingDown) {
-        // Oncoming Traffic Arrow (Pointing DOWN ↓)
-        final p = Path()
-          ..moveTo(laneCx - 9, y + 11)
-          ..lineTo(laneCx, y + 22)
-          ..lineTo(laneCx + 9, y + 11);
-        canvas.drawPath(p, arrowPaint);
-        canvas.drawLine(Offset(laneCx, y), Offset(laneCx, y + 20), arrowPaint);
-      } else {
-        // Forward Traffic Arrow (Pointing UP ↑)
-        final p = Path()
-          ..moveTo(laneCx - 9, y + 11)
-          ..lineTo(laneCx, y)
-          ..lineTo(laneCx + 9, y + 11);
-        canvas.drawPath(p, arrowPaint);
-        canvas.drawLine(Offset(laneCx, y + 2), Offset(laneCx, y + 22), arrowPaint);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _VanetInteractivePainter oldDelegate) => true;
 }

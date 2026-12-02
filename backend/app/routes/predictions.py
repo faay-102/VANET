@@ -1,3 +1,4 @@
+import json
 import os
 import uuid
 import joblib
@@ -6,17 +7,20 @@ import pandas as pd
 from datetime import datetime
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
-from typing import Dict, Any, Optional
+from typing import Dict, Any, List, Optional
 from app.services.xai.config import MODEL_PATH, BACKEND_DIR
-from app.database.store import PREDICTIONS, TRUST_SCORES
+from app.database.store import ALERTS, MESSAGES, PREDICTIONS, TRUST_SCORES, VEHICLES
+from app.services.event_listener import VANETEventListener
 from app.services.trust_engine import TrustEngine
-from app.services.xai.explanation_generator import ExplanationGenerator
+from app.services.xai.explanation_generator import ExplanationGenerator, XAI_DISCLAIMER
+from app.routes.websocket import schedule_broadcast
 
 router = APIRouter()
 
 SCALER_PATH = BACKEND_DIR / "models" / "scaler.pkl"
+EVAL_METRICS_PATH = BACKEND_DIR / "models" / "evaluation_metrics.json"
 
-# Exact 21 Kinematic Features from authentic VeReMi Attack 16 pipeline
+# Exact 21 Kinematic Features matching Colab VeReMi Attack 16 training order
 FEATURE_COLUMNS = [
     "pos_x1", "pos_y1", "spd_x1", "spd_y1",
     "pos_x2", "pos_y2", "spd_x2", "spd_y2",
@@ -26,33 +30,46 @@ FEATURE_COLUMNS = [
     "delta_spd_x", "delta_spd_y", "delta_spd_magnitude",
     "acceleration_magnitude",
     "heading_angle1", "heading_angle2",
-    "pos_residual"
+    "pos_residual",
 ]
+
 
 class PredictionRequestSchema(BaseModel):
     vehicle_id: Optional[str] = "VEH_TEST"
+    license_plate: Optional[str] = None
     features: Dict[str, float] = Field(
         ...,
-        description="Dictionary of 21 kinematic features extracted from consecutive BSM messages"
+        description="Dictionary of 21 kinematic features extracted from consecutive BSM messages",
     )
+
 
 class PredictionResponseSchema(BaseModel):
     prediction_id: str
     vehicle_id: str
-    prediction: str # Normal Vehicle / Malicious Vehicle
+    license_plate: str = ""
+    prediction: str  # Normal Vehicle / Suspicious Vehicle / Malicious Vehicle
+    risk_class: str  # Normal / Suspicious / Malicious
     attack_type: str
     confidence: float
+    malicious_probability: float
     model_used: str
+    timestamp: str
     explanation: Optional[str] = None
+    disclaimer: str = XAI_DISCLAIMER
     trust_score: Optional[float] = None
     trust_status: Optional[str] = None
+    is_ood: bool = False
+    ood_features: List[str] = Field(default_factory=list)
+    shap_features: Dict[str, float] = Field(default_factory=dict)
+    lime_features: Dict[str, float] = Field(default_factory=dict)
 
-# Model, scaler, explainer and trust engine cache
+
 model_cache = None
 scaler_cache = None
 tree_explainer_cache = None
 explainer_gen = ExplanationGenerator()
 trust_engine_inst = TrustEngine()
+
 
 def get_artifacts():
     global model_cache, scaler_cache, tree_explainer_cache
@@ -60,14 +77,14 @@ def get_artifacts():
         if not os.path.exists(MODEL_PATH):
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=f"Trained model not found at '{MODEL_PATH}'. Please export 'best_model.joblib' from Colab."
+                detail=f"Trained model not found at '{MODEL_PATH}'. Please export 'best_model.joblib'.",
             )
         try:
             model_cache = joblib.load(MODEL_PATH)
         except Exception as e:
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Failed loading model binary: {str(e)}"
+                detail=f"Failed loading model binary: {str(e)}",
             )
 
     if scaler_cache is None and os.path.exists(SCALER_PATH):
@@ -81,99 +98,194 @@ def get_artifacts():
             import shap
             tree_explainer_cache = shap.TreeExplainer(model_cache)
         except Exception as e:
-            print(f"[INFO] shap.TreeExplainer not available, using tree attribution: {str(e)}")
+            print(f"[INFO] shap.TreeExplainer unavailable: {str(e)}")
             tree_explainer_cache = None
 
     return model_cache, scaler_cache, tree_explainer_cache
+
 
 def get_model():
     """Convenience alias for legacy callers."""
     model, _, _ = get_artifacts()
     return model
 
+
+@router.get("/model-info")
+def get_model_info() -> Dict[str, Any]:
+    """
+    Inspects the deployed XGBoost model & StandardScaler at runtime.
+    Never fabricates accuracy/ROC-AUC: returns verified metrics ONLY if an evaluation JSON exists.
+    """
+    model, scaler, tree_explainer = get_artifacts()
+    expected_cols = (
+        list(model.feature_names_in_)
+        if hasattr(model, "feature_names_in_")
+        else FEATURE_COLUMNS
+    )
+
+    verified_metrics = None
+    if os.path.exists(EVAL_METRICS_PATH):
+        try:
+            with open(EVAL_METRICS_PATH, "r", encoding="utf-8") as f:
+                verified_metrics = json.load(f)
+        except Exception:
+            verified_metrics = None
+
+    return {
+        "model_class": model.__class__.__name__,
+        "n_features_expected": len(expected_cols),
+        "feature_order": expected_cols,
+        "preprocessing": scaler.__class__.__name__ if scaler is not None else "MISSING",
+        "scaler_loaded": scaler is not None,
+        "treeshap_ready": tree_explainer is not None,
+        "lime_ready": True,
+        "metrics_verified": verified_metrics is not None,
+        "verified_metrics": verified_metrics,
+        "metrics_note": (
+            "Loaded from verified evaluation artifact."
+            if verified_metrics is not None
+            else "No runtime evaluation artifact loaded; run the Colab/test-set evaluation script to verify accuracy & ROC-AUC independently."
+        ),
+        "disclaimer": XAI_DISCLAIMER,
+    }
+
+
+@router.get("/history")
+def get_prediction_history(
+    vehicle_id: Optional[str] = None,
+    limit: int = 50,
+) -> List[Dict[str, Any]]:
+    """Returns chronological ML prediction history (optionally filtered by vehicle_id)."""
+    items = list(PREDICTIONS.values())
+    if vehicle_id:
+        items = [p for p in items if p.get("vehicle_id") == vehicle_id]
+    items.sort(key=lambda x: x.get("timestamp", ""), reverse=True)
+    return items[: max(1, min(limit, 200))]
+
+
+def _classify_misbehavior_type(feats: Dict[str, float], risk_class: str) -> str:
+    if risk_class == "Normal":
+        return "None"
+
+    pos_res = abs(float(feats.get("pos_residual", 0.0)))
+    delta_pos = abs(float(feats.get("delta_pos_magnitude", 0.0)))
+    spd2 = abs(float(feats.get("speed_mag2", 0.0)))
+    accel_mag = abs(float(feats.get("acceleration_magnitude", 0.0)))
+    delta_spd = abs(float(feats.get("delta_spd_magnitude", 0.0)))
+    h1 = float(feats.get("heading_angle1", 0.0))
+    h2 = float(feats.get("heading_angle2", 0.0))
+    heading_jump = abs(h2 - h1)
+
+    if spd2 > 3.0 and delta_pos < 0.5:
+        return "Position Spoofing (EventualStop)"
+    if pos_res > 3.0:
+        return "Position Spoofing (GPS Residual Mismatch)"
+    if accel_mag > 12.0:
+        return "Impossible Acceleration"
+    if delta_spd > 10.0 or spd2 > 38.0:
+        return "Speed Manipulation"
+    if heading_jump > 1.5:
+        return "Inconsistent Movement"
+    return "Fake Telemetry (VeReMi Anomaly)"
+
+
 @router.post("/analyze", response_model=PredictionResponseSchema)
 def analyze_misbehavior(payload: PredictionRequestSchema):
     model, scaler, tree_explainer = get_artifacts()
-    
-    # Determine expected columns (from model metadata or standard 21 features)
-    if hasattr(model, "feature_names_in_"):
-        expected_cols = list(model.feature_names_in_)
-    else:
-        expected_cols = FEATURE_COLUMNS
 
-    # Strict check: Ensure scaler is loaded (model was trained on scaled data)
+    expected_cols = (
+        list(model.feature_names_in_)
+        if hasattr(model, "feature_names_in_")
+        else FEATURE_COLUMNS
+    )
+
     if scaler is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Scaler artifact not found at '{SCALER_PATH}'. Both 'best_model.joblib' and 'scaler.pkl' are required."
+            detail=f"Scaler artifact not found at '{SCALER_PATH}'. Both 'best_model.joblib' and 'scaler.pkl' are required.",
         )
 
-    # Validate that all required features are present in payload
     feats = payload.features
     missing_feats = [col for col in expected_cols if col not in feats]
     if missing_feats:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Missing required feature(s): {missing_feats}. Exactly {len(expected_cols)} features expected."
+            detail=f"Missing required feature(s): {missing_feats}. Exactly {len(expected_cols)} features expected.",
         )
 
-    # Validation: Check finite numeric values
     for col in expected_cols:
         val = float(feats[col])
         if not np.isfinite(val):
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=f"Feature '{col}' contains non-finite value: {val}."
+                detail=f"Feature '{col}' contains non-finite value: {val}.",
             )
 
-    # Validation: Check positive delta_t
     delta_t_val = float(feats.get("delta_t", 0.0))
     if delta_t_val <= 0.0:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Feature 'delta_t' must be strictly positive (> 0). Provided: {delta_t_val}."
+            detail=f"Feature 'delta_t' must be strictly positive (> 0). Provided: {delta_t_val}.",
         )
-    
-    # Extract feature values in exact required column order
+
+    # Exact feature ordering & StandardScaler preprocessing matching training pipeline
     row = {col: float(feats[col]) for col in expected_cols}
     df = pd.DataFrame([row], columns=expected_cols)
-    
-    # Apply StandardScaler transform
+
     try:
         X_input = scaler.transform(df)
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Scaler transformation failed: {str(e)}"
+            detail=f"Scaler transformation failed: {str(e)}",
         )
-        
+
+    # Out-of-Distribution (OOD) detection via standardized z-score magnitude
+    z_vec = np.array(X_input).flatten()
+    ood_features = [
+        col for col, z in zip(expected_cols, z_vec) if abs(float(z)) > 6.0
+    ]
+    is_ood = len(ood_features) > 0
+
     try:
+        proba_vec = model.predict_proba(X_input)[0]
+        malicious_prob = float(proba_vec[1])
         pred_val = int(model.predict(X_input)[0])
-        proba = float(model.predict_proba(X_input)[0][pred_val])
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Prediction inference failed: {str(e)}"
+            detail=f"Prediction inference failed: {str(e)}",
         )
 
-    # Resolve attack type based on kinematic features
-    attack_type = "NONE"
-    if pred_val == 1:
-        pos_res = feats.get("pos_residual", 0.0)
-        accel_mag = feats.get("acceleration_magnitude", 0.0)
-        
-        if pos_res > 2.0:
-            attack_type = "EventualStop (Position Falsification)"
-        elif accel_mag > 20.0:
-            attack_type = "Kinematic Anomaly (Abnormal Acceleration)"
-        else:
-            attack_type = "VeReMi Attack 16"
+    # 3-tier distinction: Normal (<0.35), Suspicious (0.35..0.70 or OOD), Malicious (>=0.70)
+    if malicious_prob >= 0.70:
+        risk_class = "Malicious"
+        pred_label = "Malicious Vehicle"
+        binary_flag = 1
+        conf_pct = round(malicious_prob * 100.0, 1)
+    elif malicious_prob >= 0.35 or (is_ood and malicious_prob >= 0.20):
+        risk_class = "Suspicious"
+        pred_label = "Suspicious Vehicle"
+        binary_flag = 1 if pred_val == 1 else 0
+        conf_pct = round(max(malicious_prob, 1.0 - malicious_prob) * 100.0, 1)
+    else:
+        risk_class = "Normal"
+        pred_label = "Normal Vehicle"
+        binary_flag = 0
+        conf_pct = round((1.0 - malicious_prob) * 100.0, 1)
 
-    # Compute Real SHAP Feature Attributions via TreeExplainer
+    attack_type = _classify_misbehavior_type(row, risk_class)
+
     prediction_id = str(uuid.uuid4())
     vehicle_id = payload.vehicle_id or "VEH_TEST"
-    
-    calculated_shap = {}
+    license_plate = (
+        payload.license_plate
+        or VEHICLES.get(vehicle_id, {}).get("license_plate", "")
+    )
+    now_iso = datetime.utcnow().isoformat()
+
+    # TreeSHAP attributions
+    calculated_shap: Dict[str, float] = {}
     if tree_explainer is not None:
         try:
             raw_shap = tree_explainer.shap_values(X_input)
@@ -187,57 +299,134 @@ def analyze_misbehavior(payload: PredictionRequestSchema):
         except Exception as e:
             print(f"[WARN] TreeSHAP inference error: {e}")
 
-    # Compute Local Perturbation LIME Sensitivity Weights (dP/dX local gradient surrogate)
-    calculated_lime = {}
+    # Local Perturbation LIME sensitivity weights (dP/dX)
+    calculated_lime: Dict[str, float] = {}
     try:
-        base_malicious_prob = float(model.predict_proba(X_input)[0][1])
         for idx, col in enumerate(expected_cols):
             X_pert = X_input.copy()
-            X_pert[0, idx] += 0.1 # Perturb normalized z-score
+            X_pert[0, idx] += 0.1
             prob_pert = float(model.predict_proba(X_pert)[0][1])
-            # Finite difference local linear coefficient
-            calculated_lime[col] = round(float((prob_pert - base_malicious_prob) / 0.1), 4)
+            calculated_lime[col] = round(float((prob_pert - malicious_prob) / 0.1), 4)
     except Exception as e:
         print(f"[WARN] Local LIME perturbation error: {e}")
-    
-    explanation_text = explainer_gen.generate_local_reason(
-        prediction=pred_val,
-        confidence=proba,
-        shap_values=calculated_shap,
-        lime_values=calculated_lime
-    )
 
-    # Store in PREDICTIONS store so GET /xai/explanation/{id} resolves live!
-    PREDICTIONS[prediction_id] = {
+    explanation_text = explainer_gen.generate_local_reason(
+        prediction=binary_flag,
+        confidence=conf_pct / 100.0,
+        shap_values=calculated_shap,
+        lime_values=calculated_lime,
+        vehicle_id=vehicle_id,
+        license_plate=license_plate,
+        risk_class=risk_class,
+    )
+    if is_ood:
+        explanation_text += f" [OOD Warning: extreme values on {', '.join(ood_features[:3])}.]"
+
+    record = {
         "prediction_id": prediction_id,
         "vehicle_id": vehicle_id,
-        "prediction": "Malicious Vehicle" if pred_val == 1 else "Normal Vehicle",
-        "confidence": round(proba * 100.0, 1),
+        "license_plate": license_plate,
+        "prediction": pred_label,
+        "risk_class": risk_class,
+        "confidence": conf_pct,
+        "malicious_probability": round(malicious_prob * 100.0, 2),
         "attack_type": attack_type,
+        "model_used": model.__class__.__name__,
+        "is_ood": is_ood,
+        "ood_features": ood_features,
         "shap_values": calculated_shap,
         "lime_values": calculated_lime,
         "generated_reason": explanation_text,
-        "timestamp": datetime.utcnow().isoformat()
+        "disclaimer": XAI_DISCLAIMER,
+        "timestamp": now_iso,
     }
+    PREDICTIONS[prediction_id] = record
 
-    # Automatically Update Vehicle Trust Standing
+    # Update Dynamic Trust Engine (confidence-aware + OOD uncertainty protection + time decay)
     db_trust = trust_engine_inst.process_telemetry_event(
         vehicle_id=vehicle_id,
-        prediction=pred_val,
-        attack_type=attack_type,
+        prediction=1 if risk_class == "Malicious" else 0,
+        attack_type=attack_type if risk_class != "Normal" else "NONE",
         xai_lime_values=calculated_lime,
-        message_features=feats
+        message_features=row,
+        confidence=conf_pct / 100.0,
+        risk_class=risk_class,
+        is_uncertain=is_ood or (risk_class == "Suspicious"),
     )
     TRUST_SCORES[vehicle_id] = db_trust
+
+    MESSAGES.append({
+        "prediction_id": prediction_id,
+        "vehicle_id": vehicle_id,
+        "license_plate": license_plate,
+        "risk_class": risk_class,
+        "attack_type": attack_type,
+        "prediction": pred_label,
+        "confidence": conf_pct,
+        "timestamp": now_iso,
+    })
+
+    new_trust_val = float(db_trust.get("current_score", 100.0))
+    new_trust_label = (
+        "Trusted"
+        if new_trust_val >= 80.0
+        else ("Suspicious" if new_trust_val >= 50.0 else "Untrusted")
+    )
+    if vehicle_id in VEHICLES:
+        VEHICLES[vehicle_id]["trust_score"] = new_trust_val
+        VEHICLES[vehicle_id]["trust_status"] = new_trust_label
+        VEHICLES[vehicle_id]["last_activity"] = now_iso
+        if risk_class != "Normal":
+            VEHICLES[vehicle_id]["attack_type"] = attack_type
+            VEHICLES[vehicle_id]["status"] = (
+                "PENALIZED" if risk_class == "Malicious" else "FLAGGED"
+            )
+
+    if risk_class == "Malicious":
+        ALERTS.insert(0, {
+            "id": f"ML-{prediction_id[:8].upper()}",
+            "category": "Security",
+            "title": f"XGBoost Detection: {attack_type}",
+            "subtitle": f"{vehicle_id} ({license_plate}) — {explanation_text}",
+            "vehicle_id": vehicle_id,
+            "severity": "Critical" if new_trust_val < 50.0 else "High",
+            "timestamp": now_iso,
+            "is_read": False,
+            "metadata": {"prediction_id": prediction_id, "attack_type": attack_type},
+        })
+        VANETEventListener().on_malicious_detected(
+            vehicle_id=vehicle_id,
+            attack_type=attack_type,
+            confidence=conf_pct,
+            trust_score=new_trust_val,
+        )
+        schedule_broadcast("ML_DETECTION", {
+            "prediction_id": prediction_id,
+            "vehicle_id": vehicle_id,
+            "license_plate": license_plate,
+            "risk_class": risk_class,
+            "attack_type": attack_type,
+            "confidence": conf_pct,
+            "trust_score": new_trust_val,
+        })
 
     return PredictionResponseSchema(
         prediction_id=prediction_id,
         vehicle_id=vehicle_id,
-        prediction="Malicious Vehicle" if pred_val == 1 else "Normal Vehicle",
+        license_plate=license_plate,
+        prediction=pred_label,
+        risk_class=risk_class,
         attack_type=attack_type,
-        confidence=round(proba * 100.0, 1),
+        confidence=conf_pct,
+        malicious_probability=round(malicious_prob * 100.0, 2),
         model_used=model.__class__.__name__,
+        timestamp=now_iso,
         explanation=explanation_text,
-        trust_score=db_trust.get("current_score", 100.0),
-        trust_status=db_trust.get("trust_status", "Trusted Vehicle")
+        disclaimer=XAI_DISCLAIMER,
+        trust_score=new_trust_val,
+        trust_status=db_trust.get("trust_status", "Trusted Vehicle"),
+        is_ood=is_ood,
+        ood_features=ood_features,
+        shap_features=calculated_shap,
+        lime_features=calculated_lime,
     )
