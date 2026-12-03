@@ -1629,11 +1629,9 @@ class DynamicVanetOverlayPainter extends CustomPainter {
     _drawAlternativeBypassIndicators(canvas, tx, night);
     _drawEmergencyRoadRoutes(canvas, tx, night, placedLabels, size);
 
-    // 5. Overhead Gantry Traffic Signals (N->S Green / E->W Red) & Optional RSUs
+    // 5. Overhead Gantry Traffic Signals (N->S Green / E->W Red) & Corner RSUs
     _drawGantryTrafficSignals(canvas, tx, night);
-    if (!clean) {
-      _drawSimulatedRsus(canvas, tx, night);
-    }
+    _drawSimulatedRsus(canvas, tx, night);
 
     // 6. Concentric V2V Signal Ripples & 50m V2V Links (hidden in Clean Road View!)
     if (!clean) {
@@ -2123,20 +2121,20 @@ class DynamicVanetOverlayPainter extends CustomPainter {
           alertActive = true;
           if (polStatus == 'FIR FILED (AT THANA)') {
             accent = const Color(0xFF10B981);
-            line1 = 'FIR FILED · IN CUSTODY';
+            line1 = 'FIR FILED – IN CUSTODY';
             line2 = 'Violator: $violatorPlate';
           } else if (polStatus == 'ESCORT → THANA') {
             accent = const Color(0xFF2563EB);
-            line1 = 'ESCORT → POLICE THANA';
-            line2 = 'Bringing: $violatorPlate';
+            line1 = '$violatorPlate – POLICE CUSTODY';
+            line2 = 'Escorting → Police Thana';
           } else if (polStatus == 'ON_SCENE') {
             accent = const Color(0xFF2563EB);
-            line1 = 'VIOLATOR INTERCEPTED';
-            line2 = 'Securing $violatorPlate';
+            line1 = '$violatorPlate – POLICE CUSTODY';
+            line2 = 'POL-601 Securing Violator';
           } else {
             accent = const Color(0xFF2563EB);
-            line1 = 'REPORT · POL-601 SENT';
-            line2 = 'ANPR: $violatorPlate';
+            line1 = 'REPORT RECEIVED';
+            line2 = 'ANPR: $violatorPlate · POL-601';
           }
         } else if (hasViolation) {
           alertActive = true;
@@ -2162,12 +2160,12 @@ class DynamicVanetOverlayPainter extends CustomPainter {
             line2 = 'Affected: $affectedPlate';
           } else if (resStatus == 'ON_SCENE') {
             accent = const Color(0xFFDC2626);
-            line1 = 'ASSISTING ON SCENE';
+            line1 = 'ASSISTING VEH-101';
             line2 = 'Affected: $affectedPlate';
           } else {
             accent = const Color(0xFFDC2626);
-            line1 = 'SOS · AMB-701 SENT';
-            line2 = 'Green Wave · $affectedPlate';
+            line1 = 'SOS ALERT RECEIVED';
+            line2 = 'AMB-701 · $affectedPlate';
           }
         } else {
           accent = const Color(0xFFEF4444);
@@ -2179,7 +2177,7 @@ class DynamicVanetOverlayPainter extends CustomPainter {
         if (roadCleared) {
           alertActive = true;
           accent = const Color(0xFF10B981);
-          line1 = 'TRAFFIC RESTORED';
+          line1 = 'NORMAL TRAFFIC RESUMED';
           line2 = sim.nsSignalGreen ? 'N→S GREEN · E→W RED' : 'N→S RED · E→W GREEN';
         } else if (sim.signalPreemptedBy != null) {
           alertActive = true;
@@ -2201,20 +2199,20 @@ class DynamicVanetOverlayPainter extends CustomPainter {
         } else {
           accent = const Color(0xFF0EA5E9);
           line1 = sim.nsSignalGreen ? 'N→S GREEN · E→W RED' : 'N→S RED · E→W GREEN';
-          line2 = 'AI Camera Monitoring';
+          line2 = 'AI Cam · ANPR · RSU Hub';
         }
       } else if (lm.id == 'LM_ST_PARK') {
         header = 'ROAD ADVISORY';
         if (roadCleared) {
           alertActive = true;
           accent = const Color(0xFF10B981);
-          line1 = 'ROAD CLEARED · SAFE';
-          line2 = 'Normal Flow Resumed';
+          line1 = 'ACCIDENT CLEARED';
+          line2 = 'Normal Traffic Resumed';
         } else if (hasAccident) {
           alertActive = true;
           accent = const Color(0xFFF59E0B);
-          line1 = 'BLOCKED · $countdownStr';
-          line2 = 'Alt Bypass / Slow Down';
+          line1 = 'ROAD BLOCKED · $countdownStr';
+          line2 = 'V2V/V2I · Outer Bypass';
         } else {
           accent = const Color(0xFF10B981);
           line1 = 'All Lanes Clear';
@@ -2317,7 +2315,9 @@ class DynamicVanetOverlayPainter extends CustomPainter {
 
   /// Compact, non-cluttering message callouts on approaching cars receiving
   /// Road Blockage (~5 min) + Alternative Route / Slow Down instructions,
-  /// and on Police / Rescue 1122 escorting vehicles to Thana & Hospital!
+  /// Crisp, ultra-compact vehicle ID / registration plate tags in Clear Road View —
+  /// keeps the asphalt completely unobstructed while ensuring every vehicle's ID/plate is readable.
+  /// (All full notifications & system logs stay strictly inside the right-side panel!)
   void _drawSmartTrafficVehicleCallouts(
     Canvas canvas,
     MapViewportTransform tx,
@@ -2325,62 +2325,48 @@ class DynamicVanetOverlayPainter extends CustomPainter {
     List<Rect> placedLabels,
     Size canvasSize,
   ) {
-    final bool hasAccident = sim.accidentReports.isNotEmpty;
+    final bool showPlateToo = sim.zoomLevel >= 1.35;
 
     for (final v in sim.vehicles) {
-      String? msg;
-      Color bg = const Color(0xFF0F172A);
-      Color border = Colors.white54;
+      final String label = showPlateToo && v.licensePlate != v.id
+          ? '${v.id} · ${v.licensePlate}'
+          : v.id;
 
-      if (v.isSpeedingUpToAvoid) {
-        msg = '⚡ Fast Evade ↑';
-        bg = const Color(0xFF0E7490).withOpacity(0.94);
-        border = const Color(0xFF67E8F9);
-      } else if (hasAccident && v.isRerouting) {
-        msg = '⚠ Incident · Alt Route ↪';
-        bg = const Color(0xFF047857).withOpacity(0.94);
-        border = const Color(0xFF6EE7B7);
-      } else if (hasAccident && v.isSpeedReducedForAccident) {
-        msg = v.currentSpeedKmh < 3.0
-            ? '⚠ Traffic Incident · Stopped'
-            : '⚠ Traffic Incident · Slow Down ↓';
-        bg = const Color(0xFFB45309).withOpacity(0.94);
-        border = const Color(0xFFFDE68A);
-      } else if (v.escortedByVehicleId == 'POL-601') {
-        msg = v.isStopped
-            ? '🚓 ${v.licensePlate} · At Thana'
-            : '🚓 ${v.licensePlate} → Police Thana';
-        bg = const Color(0xFF1D4ED8).withOpacity(0.95);
-        border = const Color(0xFF93C5FD);
-      } else if (v.escortedByVehicleId == 'AMB-701') {
-        msg = v.isStopped
-            ? '🚑 ${v.licensePlate} · At 1122'
-            : '🚑 ${v.licensePlate} → Rescue 1122';
-        bg = const Color(0xFFDC2626).withOpacity(0.95);
+      Color bg = (night ? const Color(0xFF0F172A) : const Color(0xFF1E293B))
+          .withOpacity(0.86);
+      Color border = Colors.white.withOpacity(0.40);
+
+      if (v.isCrashed || v.isRedLightViolator) {
+        bg = const Color(0xFF991B1B).withOpacity(0.92);
         border = const Color(0xFFFCA5A5);
-      } else if (hasAccident &&
-          sim.incidentPopup?.roadCleared != true &&
-          v.id == 'VEH-102') {
-        msg = '⚠ Traffic Incident · Hold';
-        bg = const Color(0xFF334155).withOpacity(0.90);
-        border = const Color(0xFFCBD5E1);
+      } else if (v.role == 'police') {
+        bg = const Color(0xFF1D4ED8).withOpacity(0.92);
+        border = const Color(0xFF93C5FD);
+      } else if (v.role == 'ambulance') {
+        bg = const Color(0xFFDC2626).withOpacity(0.92);
+        border = const Color(0xFFFCA5A5);
+      } else if (v.isRerouting) {
+        bg = const Color(0xFF047857).withOpacity(0.90);
+        border = const Color(0xFF6EE7B7);
+      } else if (v.isSpeedReducedForAccident) {
+        bg = const Color(0xFFB45309).withOpacity(0.90);
+        border = const Color(0xFFFDE68A);
       }
 
-      if (msg == null) continue;
       final pos = tx.worldToScreen(v.position);
       _drawCollisionFreePill(
         canvas,
-        msg,
-        pos + const Offset(0, -18),
+        label,
+        pos + const Offset(0, -14),
         anchorTarget: pos,
         placedLabels: placedLabels,
         canvasSize: canvasSize,
         bg: bg,
         fg: Colors.white,
         borderColor: border,
-        fontSize: 7.8,
+        fontSize: 7.2,
         bold: true,
-        forceDraw: true,
+        forceDraw: v.isCrashed || v.isEmergency || v.isRedLightViolator,
       );
     }
   }
@@ -3205,8 +3191,12 @@ class DynamicVanetOverlayPainter extends CustomPainter {
     canvas.drawCircle(Offset(len * 0.46, -wid * 0.28), 1.4, hlPaint);
     canvas.drawCircle(Offset(len * 0.46, wid * 0.28), 1.4, hlPaint);
 
-    // 11. Glowing Red Brake Lights (intensify dramatically when braking/stopped!)
-    final braking = v.isSlowingToAvoid || v.isStopped || v.isCrashed;
+    // 11. Glowing Red Brake Lights (intensify dramatically when decelerating, slowing for accident, or stopped!)
+    final braking = v.isSlowingToAvoid ||
+        v.isSpeedReducedForAccident ||
+        v.isStopped ||
+        v.isCrashed ||
+        v.currentSpeedKmh < v.previousSpeedKmh - 0.6;
     final brakeGlowR = braking ? (night ? 5.5 : 3.5) : 1.5;
     if (braking) {
       canvas.drawCircle(

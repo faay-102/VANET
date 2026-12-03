@@ -1128,7 +1128,8 @@ class LifecycleEventEntry {
   final int stageNumber;
   final String stageTitle;
   final String detail;
-  final String tag; // 'SIGNAL', 'ANPR', 'ACCIDENT', 'POLICE', 'RESCUE', 'V2V', 'CLEARED'
+  final String tag; // 'SIGNAL', 'ANPR', 'ACCIDENT', 'POLICE', 'RESCUE', 'TRAFFIC', 'V2V', 'CLEARED'
+  final double elapsedSec;
   final DateTime timestamp;
 
   const LifecycleEventEntry({
@@ -1136,6 +1137,7 @@ class LifecycleEventEntry {
     required this.stageTitle,
     required this.detail,
     required this.tag,
+    this.elapsedSec = 0.0,
     required this.timestamp,
   });
 }

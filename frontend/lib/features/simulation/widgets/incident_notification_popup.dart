@@ -22,6 +22,8 @@ class _IncidentNotificationPopupState
     extends ConsumerState<IncidentNotificationPopup>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
+  String _logsViewMode = 'TIMELINE'; // 'TIMELINE' | 'OBU_INSPECTOR'
+  String _timelineFilter = 'ALL'; // 'ALL' | 'V2V' | 'V2I' | 'EMERGENCY'
 
   @override
   void initState() {
@@ -34,6 +36,8 @@ class _IncidentNotificationPopupState
     _tabController.dispose();
     super.dispose();
   }
+
+  String _fmtSimSec(double sec) => '[${sec.toStringAsFixed(1).padLeft(4, '0')}s]';
 
   String _fmtCountdown(int totalSeconds) {
     final m = (totalSeconds ~/ 60).toString().padLeft(2, '0');
@@ -166,7 +170,7 @@ class _IncidentNotificationPopupState
                   children: [
                     _buildLiveStatusTab(sim, notifier),
                     _buildLiveVehiclesTab(sim, notifier),
-                    const SimulationInspectorPanel(),
+                    _buildLogsTab(sim),
                   ],
                 ),
               ),
@@ -380,7 +384,7 @@ class _IncidentNotificationPopupState
                           child: Text(
                             isCleared
                                 ? 'ROAD CLEARED'
-                                : '⏱ ${_fmtCountdown(popup.blockageRemainingSeconds)}',
+                                : 'ROAD BLOCKED · ${_fmtCountdown(popup.blockageRemainingSeconds)}',
                             style: GoogleFonts.outfit(
                               color: Colors.white,
                               fontSize: 11.2,
@@ -564,26 +568,28 @@ class _IncidentNotificationPopupState
                     icon: Icons.history_rounded,
                     accent: const Color(0xFF334155),
                     child: Column(
-                      children: popup.eventHistory.take(10).map((e) {
+                      children: popup.eventHistory.take(12).map((e) {
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 5),
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                _fmtTime(e.timestamp),
+                                e.elapsedSec > 0
+                                    ? _fmtSimSec(e.elapsedSec)
+                                    : _fmtTime(e.timestamp),
                                 style: GoogleFonts.outfit(
                                   fontSize: 9.5,
                                   fontWeight: FontWeight.bold,
-                                  color: const Color(0xFF64748B),
+                                  color: const Color(0xFF0284C7),
                                 ),
                               ),
-                              const SizedBox(width: 7),
+                              const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
-                                  'S${e.stageNumber}: ${e.stageTitle} — ${e.detail}',
+                                  '${e.stageTitle} — ${e.detail}',
                                   style: GoogleFonts.outfit(
-                                    fontSize: 10.1,
+                                    fontSize: 10.0,
                                     color: const Color(0xFF1E293B),
                                     height: 1.28,
                                   ),
@@ -607,8 +613,27 @@ class _IncidentNotificationPopupState
   }
 
   // ===========================================================================
-  // TAB 2: LIVE VEHICLE TRACKING (Plate, Speed, Direction, Live Status)
+  // TAB 2: LIVE VEHICLE TRACKING (ID, Plate, Class, Status, Direction, Speed, Route)
   // ===========================================================================
+  String _describeRoute(SimulationState sim, SimVehicle v) {
+    if (v.patrolRouteLabels.isNotEmpty) {
+      return v.patrolRouteLabels.join(' → ');
+    }
+    if (v.destinationLabel != null && v.destinationLabel!.isNotEmpty) {
+      return v.destinationLabel!;
+    }
+    if (v.isRerouting) {
+      return 'Outer Alternative Bypass (Clockwise)';
+    }
+    if (v.escortedByVehicleId == 'POL-601') {
+      return v.isStopped ? 'Police Thana Bay 2 (NW)' : 'Escort → Police Thana (NW)';
+    }
+    if (v.escortedByVehicleId == 'AMB-701') {
+      return v.isStopped ? 'Rescue 1122 Bay 2 (SE)' : 'Transport → Rescue 1122 (SE)';
+    }
+    return sim.mapPreset.nearestRoadName(v.position);
+  }
+
   Widget _buildLiveVehiclesTab(
     SimulationState sim,
     SimulationNotifier notifier,
@@ -620,6 +645,7 @@ class _IncidentNotificationPopupState
       itemBuilder: (context, index) {
         final v = sim.vehicles[index];
         final isSel = v.id == sim.selectedVehicleId;
+        final routeStr = _describeRoute(sim, v);
         final Color accent = v.isCrashed || v.isRedLightViolator
             ? const Color(0xFFDC2626)
             : (v.role == 'police'
@@ -661,49 +687,78 @@ class _IncidentNotificationPopupState
                         v.licensePlate,
                         style: GoogleFonts.outfit(
                           color: Colors.white,
-                          fontSize: 10.2,
+                          fontSize: 10.0,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 7),
+                    const SizedBox(width: 6),
                     Expanded(
                       child: Text(
                         '${v.id} · ${v.category}',
                         style: GoogleFonts.outfit(
-                          fontSize: 11.2,
+                          fontSize: 11.0,
                           fontWeight: FontWeight.bold,
                           color: const Color(0xFF0F172A),
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    const SizedBox(width: 4),
+                    _pillBadge(
+                      v.isEmergency ? 'EMERGENCY' : 'NORMAL',
+                      v.isEmergency
+                          ? const Color(0xFFDC2626)
+                          : const Color(0xFF475569),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 5),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Status: ${v.speedStatus}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.outfit(
+                          fontSize: 10.2,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF334155),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
                     Text(
                       '${v.currentSpeedKmh.round()} km/h · ${v.compassDir}',
                       style: GoogleFonts.outfit(
-                        fontSize: 10.5,
+                        fontSize: 10.3,
                         fontWeight: FontWeight.w800,
                         color: accent,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 2),
                 Text(
-                  'Status: ${v.speedStatus}',
+                  'Route: $routeStr',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.outfit(
-                    fontSize: 10.2,
+                    fontSize: 9.8,
                     fontWeight: FontWeight.w600,
-                    color: const Color(0xFF334155),
+                    color: const Color(0xFF0284C7),
                   ),
                 ),
                 if (v.activeDriverAlert != null &&
                     v.activeDriverAlert!.isNotEmpty) ...[
-                  const SizedBox(height: 3),
+                  const SizedBox(height: 2),
                   Text(
                     v.activeDriverAlert!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.outfit(
-                      fontSize: 9.8,
+                      fontSize: 9.6,
                       color: const Color(0xFF64748B),
                     ),
                   ),
@@ -713,6 +768,259 @@ class _IncidentNotificationPopupState
           ),
         );
       },
+    );
+  }
+
+  // ===========================================================================
+  // TAB 3: FIXED RIGHT-SIDE SYSTEM & VANET LOGS (Timeline + OBU/V2V Inspector)
+  // ===========================================================================
+  Widget _buildLogsTab(SimulationState sim) {
+    final popup = sim.incidentPopup;
+    final List<({String ts, String tag, Color color, String text, String cat})> entries = [];
+
+    // 1. Chronological 10-Stage Lifecycle Events ([02.5s] ANPR, OBB-SAT, POLICE, RESCUE, TRAFFIC, V2V, SYSTEM)
+    if (popup != null) {
+      for (final e in popup.eventHistory) {
+        final Color c = e.tag == 'ANPR' || e.tag == 'SIGNAL'
+            ? const Color(0xFFF59E0B)
+            : (e.tag == 'ACCIDENT'
+                ? const Color(0xFFEF4444)
+                : (e.tag == 'POLICE'
+                    ? const Color(0xFF60A5FA)
+                    : (e.tag == 'RESCUE'
+                        ? const Color(0xFFF87171)
+                        : (e.tag == 'TRAFFIC' || e.tag == 'CLEARED'
+                            ? const Color(0xFF34D399)
+                            : const Color(0xFF38BDF8)))));
+        final cat = (e.tag == 'POLICE' || e.tag == 'RESCUE' || e.tag == 'ACCIDENT')
+            ? 'EMERGENCY'
+            : (e.tag == 'V2V' ? 'V2V' : 'V2I');
+        entries.add((
+          ts: e.elapsedSec > 0 ? _fmtSimSec(e.elapsedSec) : _fmtTime(e.timestamp),
+          tag: e.tag,
+          color: c,
+          text: '${e.stageTitle}. ${e.detail}',
+          cat: cat,
+        ));
+      }
+    }
+
+    // 2. V2I / RSU Multi-Hop Communication Events
+    for (final m in sim.v2iSecurityAlerts.take(35)) {
+      entries.add((
+        ts: _fmtTime(m.timestamp),
+        tag: 'RSU/V2I',
+        color: const Color(0xFF38BDF8),
+        text: '${m.senderId} → ${m.receiverId}: ${m.payloadText}',
+        cat: 'V2I',
+      ));
+    }
+
+    // 3. 50m V2V / OBU BSM Packet Exchanges
+    for (final m in sim.v2vLogs.take(35)) {
+      entries.add((
+        ts: _fmtTime(m.timestamp),
+        tag: m.accepted ? 'V2V/OBU' : m.deliveryStatus.label,
+        color: m.accepted ? const Color(0xFF34D399) : const Color(0xFFF87171),
+        text: '${m.senderId} [${m.senderPlate}] → ${m.receiverId} (${m.distanceMeters.toStringAsFixed(0)}m): ${m.payloadText}',
+        cat: 'V2V',
+      ));
+    }
+
+    final filtered = _timelineFilter == 'ALL'
+        ? entries
+        : entries.where((e) => e.cat == _timelineFilter).toList();
+
+    return LayoutBuilder(
+      builder: (context, logConstraints) {
+        if (logConstraints.maxHeight < 76) {
+          return const SizedBox.shrink();
+        }
+        return Column(
+          children: [
+        // Top mode switcher: TIMELINE LOGS | OBU & V2V INSPECTOR
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          color: const Color(0xFFF1F5F9),
+          child: Row(
+            children: [
+              Expanded(
+                child: _logModeBtn(
+                  label: 'SYSTEM TIMELINE',
+                  active: _logsViewMode == 'TIMELINE',
+                  onTap: () => setState(() => _logsViewMode = 'TIMELINE'),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: _logModeBtn(
+                  label: 'OBU / V2V INSPECTOR',
+                  active: _logsViewMode == 'OBU_INSPECTOR',
+                  onTap: () => setState(() => _logsViewMode = 'OBU_INSPECTOR'),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1, color: Color(0xFFE2E8F0)),
+
+        if (_logsViewMode == 'OBU_INSPECTOR')
+          const Expanded(child: SimulationInspectorPanel())
+        else ...[
+          // Category filter chips
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _logFilterChip('ALL', 'ALL (${entries.length})'),
+                  const SizedBox(width: 5),
+                  _logFilterChip('EMERGENCY', 'POLICE / 1122'),
+                  const SizedBox(width: 5),
+                  _logFilterChip('V2I', 'V2I / RSU'),
+                  const SizedBox(width: 5),
+                  _logFilterChip('V2V', 'V2V / OBU'),
+                ],
+              ),
+            ),
+          ),
+          Expanded(
+            child: Container(
+              margin: const EdgeInsets.fromLTRB(8, 2, 8, 8),
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0F172A),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFF1E293B)),
+              ),
+              child: filtered.isEmpty
+                  ? Center(
+                      child: Text(
+                        'Waiting for VANET / RSU / OBU events...',
+                        style: GoogleFonts.outfit(
+                          fontSize: 11,
+                          color: Colors.white60,
+                        ),
+                      ),
+                    )
+                  : ListView.separated(
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, __) => const Divider(
+                        height: 8,
+                        color: Color(0xFF1E293B),
+                      ),
+                      itemBuilder: (context, idx) {
+                        final item = filtered[idx];
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.ts,
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 9.8,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF94A3B8),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 4, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: item.color.withOpacity(0.18),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                item.tag,
+                                style: TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 8.6,
+                                  fontWeight: FontWeight.bold,
+                                  color: item.color,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                item.text,
+                                style: GoogleFonts.outfit(
+                                  fontSize: 10.2,
+                                  color: Colors.white.withOpacity(0.92),
+                                  height: 1.3,
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+            ),
+          ),
+        ],
+      ],
+    );
+      },
+    );
+  }
+
+  Widget _logModeBtn({
+    required String label,
+    required bool active,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: active ? const Color(0xFF0F172A) : Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: active ? const Color(0xFF0F172A) : const Color(0xFFCBD5E1),
+          ),
+        ),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.outfit(
+            fontSize: 10.0,
+            fontWeight: FontWeight.w800,
+            color: active ? Colors.white : const Color(0xFF334155),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _logFilterChip(String key, String label) {
+    final active = _timelineFilter == key;
+    return InkWell(
+      onTap: () => setState(() => _timelineFilter = key),
+      borderRadius: BorderRadius.circular(7),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: active ? const Color(0xFF0284C7) : Colors.white,
+          borderRadius: BorderRadius.circular(7),
+          border: Border.all(
+            color: active ? const Color(0xFF0284C7) : const Color(0xFFCBD5E1),
+          ),
+        ),
+        child: Text(
+          label,
+          style: GoogleFonts.outfit(
+            fontSize: 9.8,
+            fontWeight: FontWeight.bold,
+            color: active ? Colors.white : const Color(0xFF334155),
+          ),
+        ),
+      ),
     );
   }
 

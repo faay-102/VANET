@@ -40,6 +40,7 @@ class SimulationState {
   final bool redLightViolationDetected;
   final String? signalPreemptedBy; // Emergency unit ID or 'SAFE-CLEAR' when Smart Signal holds GREEN
   final double impactFlashAgeSec; // 0..3s timer driving collision impact flash animation
+  final double simulationElapsedSec; // Elapsed simulation clock (seconds) for [02.5s] event logs
   final double zoomLevel; // 1.0..3.0
   final double playbackSpeed; // 0.5, 1.0, 1.5
   final bool nsSignalGreen;
@@ -87,6 +88,7 @@ class SimulationState {
     this.redLightViolationDetected = false,
     this.signalPreemptedBy,
     this.impactFlashAgeSec = 99.0,
+    this.simulationElapsedSec = 0.0,
     this.zoomLevel = 1.0,
     this.playbackSpeed = 1.0,
     this.nsSignalGreen = true,
@@ -149,6 +151,7 @@ class SimulationState {
     String? signalPreemptedBy,
     bool clearSignalPreemption = false,
     double? impactFlashAgeSec,
+    double? simulationElapsedSec,
     double? zoomLevel,
     double? playbackSpeed,
     bool? nsSignalGreen,
@@ -207,6 +210,7 @@ class SimulationState {
           ? null
           : (signalPreemptedBy ?? this.signalPreemptedBy),
       impactFlashAgeSec: impactFlashAgeSec ?? this.impactFlashAgeSec,
+      simulationElapsedSec: simulationElapsedSec ?? this.simulationElapsedSec,
       zoomLevel: zoomLevel ?? this.zoomLevel,
       playbackSpeed: playbackSpeed ?? this.playbackSpeed,
       nsSignalGreen: nsSignalGreen ?? this.nsSignalGreen,
@@ -242,6 +246,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
   double _roadRestoreElapsed = 0.0;
   double _signalElapsed = 0.0;
   DateTime? _violationDetectedAt;
+  double _violationElapsedSec = 0.0;
   final Set<String> _recordedMilestones = {};
   int _spawnCounter = 9;
   int _logSeq = 1;
@@ -798,6 +803,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
     _rescueOnSceneElapsed = 0.0;
     _roadRestoreElapsed = 0.0;
     _violationDetectedAt = null;
+    _violationElapsedSec = 0.0;
     _recordedMilestones.clear();
     _signalElapsed = 0.0;
     _spawnCounter = 9;
@@ -2055,6 +2061,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
     _rescueOnSceneElapsed = 0.0;
     _roadRestoreElapsed = 0.0;
     _violationDetectedAt = null;
+    _violationElapsedSec = 0.0;
     _recordedMilestones.clear();
     _signalElapsed = 0.0;
     _spawnCounter = 9;
@@ -2069,6 +2076,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
     if (!state.isRunning) return;
 
     final dt = _dtSeconds * state.playbackSpeed;
+    final double nextSimElapsed = state.simulationElapsedSec + dt;
     _signalElapsed += dt;
     _elapsedSinceTrustReward += dt;
     bool nextNsGreen = state.nsSignalGreen;
@@ -3026,6 +3034,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
         if (violator.position.dx <= 142.0) {
           nextRedViolationDetected = true;
           _violationDetectedAt = now;
+          _violationElapsedSec = nextSimElapsed;
           final (vLat, vLng) = map.metersToGps(violator.position);
           final jName = map.intersections.isNotEmpty
               ? map.intersections.first.name
@@ -3044,7 +3053,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
             messageType: 'RED_LIGHT_VIOLATION',
             channel: 'V2I_MULTIHOP',
             payloadText:
-                '🚦 RED LIGHT VIOLATION + ANPR: Vehicle ${violator.id} [Plate ${violator.licensePlate}] crossed East→West RED signal at ${violator.currentSpeedKmh.round()} km/h while North→South is GREEN!',
+                '[${nextSimElapsed.toStringAsFixed(1).padLeft(4, "0")}s] ANPR: ${violator.licensePlate} (${violator.id}) red-light violation detected at ${violator.currentSpeedKmh.round()} km/h.',
             accepted: true,
             deliveryStatus: V2VDeliveryStatus.accepted,
             statusReason: 'AI Intersection Camera + ANPR Plate Recognition',
@@ -3055,7 +3064,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
           nextPopup = SmartTrafficIncidentPopupState(
             isActive: true,
             phase: 'VIOLATION',
-            lifecycleStage: 3,
+            lifecycleStage: 2,
             lifecycleStageName: 'Red Light Violation & ANPR Recognition',
             title: 'RED LIGHT VIOLATION DETECTED',
             subtitle:
@@ -3073,17 +3082,11 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
             detectionSource: 'AI Camera + ANPR Plate Reader',
             eventHistory: [
               LifecycleEventEntry(
-                stageNumber: 3,
-                stageTitle: 'ANPR Number Plate Recognition',
-                detail: 'Identified violator registration [${violator.licensePlate}] (${violator.id})',
-                tag: 'ANPR',
-                timestamp: now,
-              ),
-              LifecycleEventEntry(
                 stageNumber: 2,
-                stageTitle: 'Red Light Violation Detection',
+                stageTitle: 'ANPR: ${violator.licensePlate} red-light violation detected',
                 detail: 'Crossed East→West RED signal at ${violator.currentSpeedKmh.round()} km/h',
-                tag: 'SIGNAL',
+                tag: 'ANPR',
+                elapsedSec: nextSimElapsed,
                 timestamp: now,
               ),
             ],
@@ -3150,24 +3153,24 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
       // Build granular Police Thana & Rescue 1122 stage descriptions
       final String polDetail;
       if (latestPolStatus == 'FIR FILED (AT THANA)') {
-        polDetail = 'FIR FILED · IN CUSTODY at NW Police Thana';
+        polDetail = 'FIR FILED – IN CUSTODY at NW Police Thana';
       } else if (latestPolStatus == 'ESCORT → THANA') {
-        polDetail = 'Escorting violator ${nextPopup.violatorPlate ?? ""} to Police Thana';
+        polDetail = '${nextPopup.violatorPlate ?? "LEA-9019"} – POLICE CUSTODY · Escorting to Thana';
       } else if (latestPolStatus == 'ON_SCENE') {
-        polDetail = 'Violator intercepted on scene · Securing vehicle';
+        polDetail = '${nextPopup.violatorPlate ?? "LEA-9019"} – POLICE CUSTODY · Securing violator';
       } else {
-        polDetail = 'Police POL-601 dispatched from NW Thana (Green Wave)';
+        polDetail = 'REPORT RECEIVED · POL-601 dispatched from NW Thana (Green Wave)';
       }
 
       final String resDetail;
       if (latestResStatus == 'RESCUE COMPLETE') {
-        resDetail = 'RESCUE COMPLETE · Affected transported to SE Rescue 1122';
+        resDetail = 'RESCUE COMPLETE · ${nextPopup.affectedPlate ?? "SLW-4821"} admitted at SE Hospital';
       } else if (latestResStatus == 'TO HOSPITAL') {
-        resDetail = 'Transporting ${nextPopup.affectedPlate ?? ""} to SE Rescue 1122 Hospital';
+        resDetail = 'Transporting ${nextPopup.affectedPlate ?? "SLW-4821"} to SE Rescue 1122 Hospital';
       } else if (latestResStatus == 'ON_SCENE') {
-        resDetail = 'Ambulance on scene · Assisting affected person';
+        resDetail = 'Ambulance on scene · Assisting affected vehicle VEH-101';
       } else {
-        resDetail = 'AMB-701 dispatched from SE Hospital · Green Wave active';
+        resDetail = 'SOS ALERT RECEIVED · AMB-701 dispatched from SE Hospital (Green Wave)';
       }
 
       final events = List<LifecycleEventEntry>.from(nextPopup.eventHistory);
@@ -3181,6 +3184,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
               stageTitle: title,
               detail: detail,
               tag: tag,
+              elapsedSec: nextSimElapsed,
               timestamp: now,
             ),
           );
@@ -3190,39 +3194,49 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
       int stageNum = nextPopup.lifecycleStage;
       String stageName = nextPopup.lifecycleStageName;
 
+      if (nextSignalPreemptedBy != null && nextSignalPreemptedBy != 'SAFE-CLEAR') {
+        recordOnce(
+          'green_wave',
+          6,
+          'TRAFFIC: Emergency Green Wave activated',
+          'Priority GREEN granted for $nextSignalPreemptedBy while conflicting axes stay RED',
+          'TRAFFIC',
+        );
+      }
+
       if (latestPolStatus == 'ON_SCENE') {
-        recordOnce('pol_on_scene', 8, 'Police Violator Intercepted',
-            'POL-601 reached intersection and secured ${nextPopup.violatorPlate}', 'POLICE');
-        stageNum = math.max(stageNum, 8);
-        stageName = 'Police Interception & Escort';
+        recordOnce('pol_on_scene', 9, 'POLICE: ${nextPopup.violatorPlate} – POLICE CUSTODY',
+            'POL-601 reached intersection and secured violator ${nextPopup.violatorId}', 'POLICE');
+        stageNum = math.max(stageNum, 9);
+        stageName = 'Police Custody & Rescue Operation';
       }
       if (latestPolStatus == 'ESCORT → THANA') {
-        recordOnce('pol_escort', 8, 'Escorting to Police Thana',
-            'POL-601 escorting ${nextPopup.violatorPlate} to NW Police Station', 'POLICE');
-        stageNum = math.max(stageNum, 8);
-        stageName = 'Police Interception & FIR Filing';
+        recordOnce('pol_escort', 9, 'POLICE: Violator escorted to Police Thana',
+            'POL-601 escorting ${nextPopup.violatorPlate} to NW Police Thana Bay 2', 'POLICE');
+        stageNum = math.max(stageNum, 9);
+        stageName = 'Police Escort & Rescue Transport';
       }
       if (latestPolStatus == 'FIR FILED (AT THANA)') {
-        recordOnce('pol_fir', 8, 'FIR Filed · Violator In Custody',
-            '${nextPopup.violatorPlate} booked at NW Police Thana [Simulated]', 'POLICE');
-        stageNum = math.max(stageNum, 8);
-        stageName = 'Police FIR Filed · Rescue Transport';
+        recordOnce('pol_fir', 9, 'POLICE: FIR FILED – IN CUSTODY',
+            '${nextPopup.violatorPlate} parked in Bay 2 at NW Police Thana', 'POLICE');
+        stageNum = math.max(stageNum, 9);
+        stageName = 'FIR Filed · Rescue Operation';
       }
       if (latestResStatus == 'ON_SCENE') {
-        recordOnce('res_on_scene', 9, 'Rescue 1122 On Scene',
-            'AMB-701 reached intersection & assisting affected person (${nextPopup.affectedPlate})', 'RESCUE');
+        recordOnce('res_on_scene', 9, 'RESCUE: Emergency assistance on scene',
+            'AMB-701 assisting affected vehicle ${nextPopup.affectedVehicleId} (${nextPopup.affectedPlate})', 'RESCUE');
         stageNum = math.max(stageNum, 9);
         stageName = 'Rescue 1122 Emergency Assistance';
       }
       if (latestResStatus == 'TO HOSPITAL') {
-        recordOnce('res_transport', 9, 'Rescue 1122 Hospital Transport',
-            'AMB-701 transporting ${nextPopup.affectedPlate} to SE Rescue 1122 Hospital', 'RESCUE');
+        recordOnce('res_transport', 9, 'RESCUE: Affected vehicle transported to hospital',
+            'AMB-701 transporting ${nextPopup.affectedVehicleId} (${nextPopup.affectedPlate}) to SE Rescue 1122 Hospital', 'RESCUE');
         stageNum = math.max(stageNum, 9);
-        stageName = 'Rescue 1122 Emergency Transportation';
+        stageName = 'Rescue 1122 Hospital Transport';
       }
       if (latestResStatus == 'RESCUE COMPLETE') {
-        recordOnce('res_complete', 9, 'Rescue 1122 Complete',
-            '${nextPopup.affectedPlate} safely admitted at SE Rescue 1122 Hospital [Simulated]', 'RESCUE');
+        recordOnce('res_complete', 9, 'RESCUE: RESCUE COMPLETE',
+            '${nextPopup.affectedPlate} safely parked in Bay 2 at SE Rescue 1122 Hospital', 'RESCUE');
         stageNum = math.max(stageNum, 9);
         stageName = 'Rescue Complete · Verifying Road Safety';
       }
@@ -3282,8 +3296,8 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
           recordOnce(
             'road_cleared',
             10,
-            'Road Cleared & Traffic Restored',
-            'Intersection hazard resolved; blockage cleared & normal traffic signals resumed',
+            'SYSTEM: Accident cleared. Normal traffic resumed.',
+            'ACCIDENT CLEARED – NORMAL TRAFFIC RESUMED at ${nextPopup.intersectionName}',
             'CLEARED',
           );
           final clearMsg = V2VMessageLog(
@@ -3300,7 +3314,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
             messageType: 'ROAD_CLEARED',
             channel: 'V2I_MULTIHOP',
             payloadText:
-                '✅ ROAD CLEARED: ${nextPopup.intersectionName} is now safe after Police FIR & Rescue 1122 completion. Normal traffic flow restored!',
+                '[${nextSimElapsed.toStringAsFixed(1).padLeft(4, "0")}s] SYSTEM: ACCIDENT CLEARED – NORMAL TRAFFIC RESUMED at ${nextPopup.intersectionName}.',
             accepted: true,
             deliveryStatus: V2VDeliveryStatus.accepted,
             statusReason: 'Stage 10: Automated Traffic Restoration',
@@ -3316,7 +3330,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
                 isSpeedReducedForAccident: false,
                 isRerouting: false,
                 speedStatus: 'TRAFFIC RESTORED',
-                activeDriverAlert: 'Road Cleared — Resuming normal traffic flow',
+                activeDriverAlert: 'ACCIDENT CLEARED – NORMAL TRAFFIC RESUMED',
               );
             }
             return v;
@@ -3326,7 +3340,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
             phase: 'CLEARED',
             lifecycleStage: 10,
             lifecycleStageName: 'Road Clearance & Traffic Restoration',
-            title: 'ROAD CLEARED · TRAFFIC RESTORED',
+            title: 'ACCIDENT CLEARED – NORMAL TRAFFIC RESUMED',
             subtitle:
                 'Both Police Thana FIR & Rescue 1122 transport completed. Intersection reopened safely.',
             policeStatus: latestPolStatus,
@@ -3417,6 +3431,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
       redLightViolationDetected: nextRedViolationDetected,
       signalLockedForScenario: nextSignalLocked,
       impactFlashAgeSec: nextImpactAge,
+      simulationElapsedSec: nextSimElapsed,
       securityIncidents: updatedSecurityIncidents,
       broadcastWaves: nextWaves,
       nsSignalGreen: nextNsGreen,
@@ -3882,7 +3897,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
                 messageType: 'ALT_ROUTE_SUGGESTION',
                 channel: 'V2I_MULTIHOP',
                 payloadText:
-                    '↪ ALT ROUTE TO ${v.id} [${v.licensePlate}]: Road blocked ~5 min at $areaName. Diverting via $routeLabel.',
+                    '[${state.simulationElapsedSec.toStringAsFixed(1).padLeft(4, "0")}s] ${v.id}: ROAD BLOCKED 5 MIN – ALTERNATIVE ROUTE ($routeLabel).',
                 accepted: true,
                 deliveryStatus: V2VDeliveryStatus.accepted,
                 statusReason: 'Alternative Route Suggestion accepted — avoiding congestion',
@@ -3896,9 +3911,9 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
                   licensePlate: v.licensePlate,
                   vehicleLabel: v.name,
                   actionType: 'REROUTE',
-                  headline: 'Road Blocked (~5 min) · Alternative Route',
+                  headline: 'ROAD BLOCKED 5 MIN – ALTERNATIVE ROUTE',
                   message:
-                      'Accident ahead at $areaName. Route changed to avoid congestion.',
+                      'ROAD BLOCKED 5 MIN – ALTERNATIVE ROUTE · Diverting clockwise onto outer bypass.',
                   suggestedRoute: routeLabel,
                   timestamp: now,
                 ),
@@ -3911,12 +3926,12 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
                 isRerouting: true,
                 targetCruiseSpeedKmh: 46.0,
                 speedStatus: 'ALT ROUTE (BYPASS)',
-                activeDriverAlert: 'Rerouting via $routeLabel (Road blocked ~5 min)',
+                activeDriverAlert: 'ROAD BLOCKED 5 MIN – ALTERNATIVE ROUTE ($routeLabel)',
                 receivedMessages: inbox.length > 40 ? inbox.sublist(0, 40) : inbox,
               );
             }
 
-            // Step 9: ALL 4 main road approaches (North, South, East, West) receive "Traffic Incident Occurred" & slow down!
+            // Step 8: Approaching vehicles that cannot reroute receive SLOW DOWN warning & reduce speed smoothly!
             if (map.id == 'smart_traffic_intersection' &&
                 (v.id == 'VEH-203' ||
                     v.id == 'VEH-204' ||
@@ -3936,10 +3951,10 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
                 messageType: 'SPEED_REDUCTION_ALERT',
                 channel: 'V2I_MULTIHOP',
                 payloadText:
-                    '⚠ TRAFFIC INCIDENT OCCURRED → ${v.id} [${v.licensePlate}] (${v.name}): Intersection blocked ~5 min ahead. Slow down immediately from ${v.currentSpeedKmh.round()} km/h & stop safely!',
+                    '[${state.simulationElapsedSec.toStringAsFixed(1).padLeft(4, "0")}s] ${v.id}: Speed reduction warning received (SLOW DOWN from ${v.currentSpeedKmh.round()} km/h).',
                 accepted: true,
                 deliveryStatus: V2VDeliveryStatus.accepted,
-                statusReason: 'Traffic Incident Warning — All 4 roads slowing down safely',
+                statusReason: 'Speed Reduction Alert — Decelerating safely before intersection',
                 isNetworkWide: true,
                 timestamp: now,
               );
@@ -3950,9 +3965,9 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
                   licensePlate: v.licensePlate,
                   vehicleLabel: v.name,
                   actionType: 'SPEED_REDUCE',
-                  headline: 'Traffic Incident Occurred · Slow Down',
+                  headline: 'SLOW DOWN – ROAD BLOCKED AHEAD',
                   message:
-                      'Traffic incident occurred at $areaName (~5 min blockage). Slowing down on ${v.name}.',
+                      'SLOW DOWN warning received (~5 min blockage ahead). Reducing speed & stopping safely.',
                   speedBeforeKmh: v.currentSpeedKmh,
                   targetSpeedKmh: 10.0,
                   timestamp: now,
@@ -3962,9 +3977,9 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
               final inbox = [spdMsg, blockageMsg, ...v.receivedMessages];
               return v.copyWith(
                 isSpeedReducedForAccident: true,
-                speedStatus: 'SLOWING ↓ (INCIDENT AHEAD)',
+                speedStatus: 'SLOW DOWN ↓ (BRAKING)',
                 activeDriverAlert:
-                    '⚠ Traffic Incident Occurred ahead — Slowing down safely!',
+                    'SLOW DOWN warning received — decelerating safely before intersection',
                 receivedMessages: inbox.length > 40 ? inbox.sublist(0, 40) : inbox,
               );
             }
@@ -4009,54 +4024,70 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
           _elapsedBlockageCountdown = 0.0;
           _roadRestoreElapsed = 0.0;
           final vioTime = _violationDetectedAt ?? now;
+          final double crashSec = state.simulationElapsedSec;
           final initialLifecycleEvents = <LifecycleEventEntry>[
             LifecycleEventEntry(
-              stageNumber: 7,
-              stageTitle: 'Alternative Routing & Speed Control',
+              stageNumber: 8,
+              stageTitle: 'VEH-203/204: Speed reduction warning received',
               detail:
-                  '2 bypass cars rerouted; all 4 main roads (N/S/E/W) notified "Traffic Incident Occurred" & slowing down',
+                  'SLOW DOWN alert broadcast to approaching lanes — braking smoothly before intersection',
               tag: 'V2V',
+              elapsedSec: crashSec + 0.3,
               timestamp: now,
             ),
             LifecycleEventEntry(
-              stageNumber: 6,
-              stageTitle: 'Road Blockage & V2V Broadcast',
+              stageNumber: 7,
+              stageTitle: 'VEH-201/202: Alternative bypass route activated',
               detail:
-                  '$areaName blocked (~5 min) · ${vehicleNotices.length} nearby vehicles alerted',
+                  'ROAD BLOCKED 5 MIN – ALTERNATIVE ROUTE · Clockwise outer bypass engaged',
               tag: 'V2V',
+              elapsedSec: crashSec + 0.2,
+              timestamp: now,
+            ),
+            LifecycleEventEntry(
+              stageNumber: 7,
+              stageTitle: 'V2V: Road blockage alert broadcast (05:00)',
+              detail:
+                  'ROAD BLOCKED (5 MIN) at $areaName · ${vehicleNotices.length} approaching OBUs notified',
+              tag: 'V2V',
+              elapsedSec: crashSec + 0.2,
               timestamp: now,
             ),
             LifecycleEventEntry(
               stageNumber: 5,
-              stageTitle: 'Police & Rescue 1122 Dispatched [Sim]',
+              stageTitle: 'RESCUE: SOS alert successfully transmitted',
               detail:
-                  'Police $policeReportId (NW) & Rescue 1122 $rescueAlertId (SE) activated with Green Wave',
+                  'SOS ALERT RECEIVED at SE Rescue 1122 · Affected ${affected.id} [${affected.licensePlate}] · AMB-701 dispatched',
               tag: 'RESCUE',
+              elapsedSec: crashSec + 0.1,
               timestamp: now,
             ),
             LifecycleEventEntry(
               stageNumber: 4,
-              stageTitle: 'OBB-SAT Collision Detected',
+              stageTitle: 'POLICE: Accident report successfully transmitted',
               detail:
-                  '${responsible.licensePlate} × ${affected.licensePlate} at GPS ${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)}',
-              tag: 'ACCIDENT',
+                  'REPORT RECEIVED at NW Police Thana · Violator ${responsible.id} [${responsible.licensePlate}] · POL-601 dispatched',
+              tag: 'POLICE',
+              elapsedSec: crashSec + 0.1,
               timestamp: now,
             ),
             LifecycleEventEntry(
               stageNumber: 3,
-              stageTitle: 'ANPR Plate Recognition',
+              stageTitle: 'OBB-SAT: Collision detected between ${responsible.id} and ${affected.id}',
               detail:
-                  'Responsible [${responsible.licensePlate}] & Affected [${affected.licensePlate}] identified',
-              tag: 'ANPR',
-              timestamp: vioTime,
+                  '${responsible.licensePlate} × ${affected.licensePlate} at GPS ${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)}',
+              tag: 'ACCIDENT',
+              elapsedSec: crashSec,
+              timestamp: now,
             ),
             if (wasRedLightCrash)
               LifecycleEventEntry(
                 stageNumber: 2,
-                stageTitle: 'Red Light Violation Detected',
+                stageTitle: 'ANPR: ${responsible.licensePlate} red-light violation detected',
                 detail:
                     '${responsible.id} [${responsible.licensePlate}] crossed East→West RED light',
-                tag: 'SIGNAL',
+                tag: 'ANPR',
+                elapsedSec: _violationElapsedSec > 0.0 ? _violationElapsedSec : math.max(0.0, crashSec - 1.5),
                 timestamp: vioTime,
               ),
           ];
@@ -4065,8 +4096,8 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
             isActive: true,
             phase: 'ACCIDENT',
             lifecycleStage: 7,
-            lifecycleStageName: 'Alternative Routing & Speed Control Active',
-            title: 'ACCIDENT HAPPENED',
+            lifecycleStageName: 'Road Blocked (5 Min) · Emergency Dispatch Active',
+            title: 'ROAD BLOCKED (5 MIN) · ACCIDENT',
             subtitle: wasRedLightCrash
                 ? 'Red-light violator ${responsible.id} [${responsible.licensePlate}] collided with ${affected.id} [${affected.licensePlate}] at $areaName.'
                 : 'Collision detected between ${responsible.id} [${responsible.licensePlate}] & ${affected.id} [${affected.licensePlate}] at $areaName.',
@@ -4083,17 +4114,17 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
             affectedSpeedKmh: affected.currentSpeedKmh,
             detectionSource: 'AI Camera + ANPR + OBB-SAT',
             policeReportId: policeReportId,
-            policeStatus: 'EN_ROUTE',
+            policeStatus: 'REPORT RECEIVED',
             policeStageDetail:
-                'Violation detected · Plate ${responsible.licensePlate} identified · POL-601 dispatched',
+                'REPORT RECEIVED · Plate ${responsible.licensePlate} · POL-601 dispatched',
             policeSummary:
-                'Auto-report [Simulated] sent for Responsible Reg [${responsible.licensePlate}] (${responsible.id}) · Unit ${policeUnit.id} dispatched from NW Thana.',
+                'Auto-report sent for Responsible Reg [${responsible.licensePlate}] (${responsible.id}) · Unit ${policeUnit.id} dispatched from NW Thana.',
             rescueAlertId: rescueAlertId,
-            rescueStatus: 'EN_ROUTE',
+            rescueStatus: 'SOS ALERT RECEIVED',
             rescueStageDetail:
-                'SOS alert received · Affected ${affected.licensePlate} · AMB-701 dispatched (Green Wave)',
+                'SOS ALERT RECEIVED · Affected ${affected.licensePlate} · AMB-701 dispatched',
             rescueSummary:
-                'SOS [Simulated] sent for Affected [${affected.licensePlate}] (${affected.id}) at GPS ${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)} · Rescue 1122 ${rescueUnit.id} en route from SE Hospital.',
+                'SOS sent for Affected [${affected.licensePlate}] (${affected.id}) at GPS ${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)} · Rescue 1122 ${rescueUnit.id} en route from SE Hospital.',
             blockageMinutes: 5,
             blockageRemainingSeconds: 300,
             roadCleared: false,
