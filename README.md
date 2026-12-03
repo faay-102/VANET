@@ -1,28 +1,11 @@
 # TRAFFIX: An AI-Enabled VANET-Based Smart Traffic Management, Automatic Accident Detection and Emergency Response System
 
-### *Explainable AI (TreeSHAP & LIME) · 50m Geodesic V2V · 10-Stage Smart Traffic & Accident Simulation · Cryptographic Emergency Preemption*
-
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat&logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.109+-009688?style=flat&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?style=flat&logo=flutter&logoColor=white)](https://flutter.dev/)
 [![XGBoost](https://img.shields.io/badge/XGBoost-2.0+-EB5424?style=flat&logoColor=white)](https://xgboost.readthedocs.io/)
 [![SHAP](https://img.shields.io/badge/SHAP-TreeExplainer-FF6F00?style=flat&logoColor=white)](https://shap.readthedocs.io/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-
----
-
-## Table of Contents
-
-1. [Project Overview](#1-project-overview)
-2. [System Architecture](#2-system-architecture)
-3. [Core System Modules](#3-core-system-modules)
-4. [Smart Traffic & Accident Detection Simulation](#4-smart-traffic--accident-detection-simulation)
-5. [Additional Guided Security Demo Scenarios](#5-additional-guided-security-demo-scenarios)
-6. [Technology Stack](#6-technology-stack)
-7. [REST & WebSocket API Reference](#7-rest--websocket-api-reference)
-8. [Quick Start & Testing](#8-quick-start--testing)
-9. [Project Structure](#9-project-structure)
-10. [License](#10-license)
 
 ---
 
@@ -147,15 +130,15 @@ The flagship simulation runs automatically from start to finish inside the **Sma
 
 ### 4.3 Complete 10-Step Automatic Simulation Flow
 
-1. **Step 1 — Normal Traffic Signal Operation (`0.0s–2.4s`):** North → South shows **GREEN** (`VEH-101` moves smoothly through); East → West shows **RED** (`VEH-102` waits behind the stop line). `POL-601` and `AMB-701` stand by inside their NW and SE stations.
-2. **Step 2 — Red-Light Violation Detection (ANPR):** `VIO-901` (`LEA-9019`) approaches from East → West at `64 km/h` and crosses the red stop line. The AI Camera & ANPR immediately capture plate `LEA-9019`, alert Police Thana, and log the breach.
-3. **Step 3 — Automatic Accident Detection (OBB-SAT):** `VIO-901` collides with `VEH-101` inside the intersection. **Exactly one** OBB-SAT collision is triggered: both cars freeze immediately in clear T-bone separation with an impact flash, red hazard boundary, distinct highlight rings, and exact timestamp.
-4. **Step 4 — Automatic Police Reporting (NW Corner):** Police Thana receives the automatic accident report containing `VIO-901` (`LEA-9019`), GPS coordinates, and violation evidence. Its LED screen switches to **`REPORT RECEIVED`**, and `POL-601` exits NW Police Thana toward the scene.
-5. **Step 5 — Rescue 1122 Emergency SOS (SE Corner):** Simultaneously, Rescue 1122 receives an SOS alert identifying affected vehicle `VEH-101` (`SLW-4821`) and exact GPS location. Its LED screen switches to **`SOS ALERT RECEIVED`**, and `AMB-701` dispatches from the SE corner along a separate non-crossing southern approach.
-6. **Step 6 — Emergency Green Wave Signal Control:** The Traffic Control Center detects `POL-601` and `AMB-701` and grants **GREEN** priority along their corridor while keeping conflicting axes **RED** (never turning all four directions green simultaneously).
-7. **Step 7 — 5-Minute Road Blockage Alert & Alternative Bypass Routing:** A live **`05:00`** countdown starts (`ROAD BLOCKED (5 MIN)`). V2V/V2I messages broadcast to nearby vehicles; `VEH-201` and `VEH-202` receive **`ROAD BLOCKED 5 MIN – ALTERNATIVE ROUTE`** and divert clockwise onto the outer bypass ring.
-8. **Step 8 — Speed Reduction Warning:** Approaching vehicles that cannot divert (`VEH-203`, `VEH-204`, `VEH-205`, `VEH-206`) receive **`SLOW DOWN`** warnings, illuminate glowing red brake lights, decelerate smoothly, and stop safely before the intersection while keeping station entrances clear.
-9. **Step 9 — Overlap-Free Police Escort & Rescue Operation:**
+**Step 1 — Normal Traffic Signal Operation (`0.0s–2.4s`):** North → South shows **GREEN** (`VEH-101` moves smoothly through); East → West shows **RED** (`VEH-102` waits behind the stop line). `POL-601` and `AMB-701` stand by inside their NW and SE stations.
+**Step 2 — Red-Light Violation Detection (ANPR):** `VIO-901` (`LEA-9019`) approaches from East → West at `64 km/h` and crosses the red stop line. The AI Camera & ANPR immediately capture plate `LEA-9019`, alert Police Thana, and log the breach.
+**Step 3 — Automatic Accident Detection (OBB-SAT):** `VIO-901` collides with `VEH-101` inside the intersection. **Exactly one** OBB-SAT collision is triggered: both cars freeze immediately in clear T-bone separation with an impact flash, red hazard boundary, distinct highlight rings, and exact timestamp.
+**Step 4 — Automatic Police Reporting (NW Corner):** Police Thana receives the automatic accident report containing `VIO-901` (`LEA-9019`), GPS coordinates, and violation evidence. Its LED screen switches to **`REPORT RECEIVED`**, and `POL-601` exits NW Police Thana toward the scene.
+**Step 5 — Rescue 1122 Emergency SOS (SE Corner):** Simultaneously, Rescue 1122 receives an SOS alert identifying affected vehicle `VEH-101` (`SLW-4821`) and exact GPS location. Its LED screen switches to **`SOS ALERT RECEIVED`**, and `AMB-701` dispatches from the SE corner along a separate non-crossing southern approach.
+**Step 6 — Emergency Green Wave Signal Control:** The Traffic Control Center detects `POL-601` and `AMB-701` and grants **GREEN** priority along their corridor while keeping conflicting axes **RED** (never turning all four directions green simultaneously).
+**Step 7 — 5-Minute Road Blockage Alert & Alternative Bypass Routing:** A live **`05:00`** countdown starts (`ROAD BLOCKED (5 MIN)`). V2V/V2I messages broadcast to nearby vehicles; `VEH-201` and `VEH-202` receive **`ROAD BLOCKED 5 MIN – ALTERNATIVE ROUTE`** and divert clockwise onto the outer bypass ring.
+**Step 8 — Speed Reduction Warning:** Approaching vehicles that cannot divert (`VEH-203`, `VEH-204`, `VEH-205`, `VEH-206`) receive **`SLOW DOWN`** warnings, illuminate glowing red brake lights, decelerate smoothly, and stop safely before the intersection while keeping station entrances clear.
+**Step 9 — Overlap-Free Police Escort & Rescue Operation:**
    - `POL-601` secures `VIO-901` (**`LEA-9019 – POLICE CUSTODY`**), pulls out cleanly first, and escorts `VIO-901` into **Police Thana Bay 2** side-by-side with `POL-601` in Bay 1 (**`FIR FILED – IN CUSTODY`**).
    - `AMB-701` assists `VEH-101`, pulls out cleanly first, and transports `VEH-101` into **Rescue 1122 Bay 2** side-by-side with `AMB-701` in Bay 1 (**`RESCUE COMPLETE`**).
 10. **Step 10 — Road Clearance & Normal Traffic Restoration:** As soon as both accident vehicles exit the intersection and park in their respective bays, the red hazard boundary disappears, the 5-minute blockage timer stops, temporary slow-down warnings clear, normal signal cycling resumes, and the dashboard displays **`ACCIDENT CLEARED – NORMAL TRAFFIC RESUMED`**.
