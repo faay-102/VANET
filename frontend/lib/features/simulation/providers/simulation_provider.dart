@@ -41,6 +41,11 @@ class SimulationState {
   final String? signalPreemptedBy; // Emergency unit ID or 'SAFE-CLEAR' when Smart Signal holds GREEN
   final double impactFlashAgeSec; // 0..3s timer driving collision impact flash animation
   final double simulationElapsedSec; // Elapsed simulation clock (seconds) for [02.5s] event logs
+  final double v2vRadiusMeters; // Configurable dynamic Ad-Hoc V2V communication radius (50/100/150/200m)
+  final bool showV2VNetwork; // Displays live V2V radius circles, connecting lines, and flashing warnings
+  final bool v2vPreventionMode; // Realistic cross-direction V2V autonomous accident-prevention demo mode
+  final int preventedAccidentsCount; // Running count of collisions autonomously prevented via V2V + braking
+  final List<LifecycleEventEntry> v2vEventLogs; // Dynamic V2V connect/disconnect/approach/prevention logs
   final double zoomLevel; // 1.0..3.0
   final double playbackSpeed; // 0.5, 1.0, 1.5
   final bool nsSignalGreen;
@@ -75,7 +80,7 @@ class SimulationState {
     this.isRunning = true,
     this.autonomousSpeedControl = true,
     this.showAllV2VRings = false,
-    this.isNightMode = true,
+    this.isNightMode = false,
     this.followSelectedCar = false,
     this.smoothCameraFocus,
     this.panOffsetMeters = Offset.zero,
@@ -89,6 +94,11 @@ class SimulationState {
     this.signalPreemptedBy,
     this.impactFlashAgeSec = 99.0,
     this.simulationElapsedSec = 0.0,
+    this.v2vRadiusMeters = 50.0,
+    this.showV2VNetwork = true,
+    this.v2vPreventionMode = false,
+    this.preventedAccidentsCount = 0,
+    this.v2vEventLogs = const [],
     this.zoomLevel = 1.0,
     this.playbackSpeed = 1.0,
     this.nsSignalGreen = true,
@@ -152,6 +162,11 @@ class SimulationState {
     bool clearSignalPreemption = false,
     double? impactFlashAgeSec,
     double? simulationElapsedSec,
+    double? v2vRadiusMeters,
+    bool? showV2VNetwork,
+    bool? v2vPreventionMode,
+    int? preventedAccidentsCount,
+    List<LifecycleEventEntry>? v2vEventLogs,
     double? zoomLevel,
     double? playbackSpeed,
     bool? nsSignalGreen,
@@ -211,6 +226,12 @@ class SimulationState {
           : (signalPreemptedBy ?? this.signalPreemptedBy),
       impactFlashAgeSec: impactFlashAgeSec ?? this.impactFlashAgeSec,
       simulationElapsedSec: simulationElapsedSec ?? this.simulationElapsedSec,
+      v2vRadiusMeters: v2vRadiusMeters ?? this.v2vRadiusMeters,
+      showV2VNetwork: showV2VNetwork ?? this.showV2VNetwork,
+      v2vPreventionMode: v2vPreventionMode ?? this.v2vPreventionMode,
+      preventedAccidentsCount:
+          preventedAccidentsCount ?? this.preventedAccidentsCount,
+      v2vEventLogs: v2vEventLogs ?? this.v2vEventLogs,
       zoomLevel: zoomLevel ?? this.zoomLevel,
       playbackSpeed: playbackSpeed ?? this.playbackSpeed,
       nsSignalGreen: nsSignalGreen ?? this.nsSignalGreen,
@@ -255,6 +276,9 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
   int _rescueSeq = 1122;
   final Map<String, DateTime> _pairLastLogged = {};
   final Map<String, DateTime> _pairLastDropped = {};
+  final Set<String> _connectedV2VPairs = {};
+  final Map<String, SafetyRiskStatus> _pairRiskState = {};
+  final Map<String, DateTime> _pairWarnLastSent = {};
   final Map<String, DateTime> _lastSafetyActionLogged = {};
   final Map<String, String> _attackerLastArea = {};
   final Set<String> _activeCrashPairs = {};
@@ -338,7 +362,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
         isAutonomous: false,
         isRedLightViolator: true,
       ),
-      // 3. West -> East Lawful Car stopped obediently at RED signal
+      // 3. West -> East Lawful Car approaching and stopping lawfully at RED signal
       SimVehicle(
         id: 'VEH-102',
         licensePlate: 'SLW-3318',
@@ -347,7 +371,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
         category: 'Civilian',
         securityStatus: 'TRUSTED',
         color: const Color(0xFFCBD5E1),
-        position: const Offset(94.0, 91.5),
+        position: const Offset(68.0, 91.5),
         headingRad: 0.0,
         routeWaypoints: const [
           Offset(10.0, 91.5),
@@ -362,10 +386,10 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
           Offset(10.0, 78.5),
         ],
         waypointIndex: 2,
-        currentSpeedKmh: 0.0,
+        currentSpeedKmh: 26.0,
         targetCruiseSpeedKmh: 46.0,
-        previousSpeedKmh: 0.0,
-        speedStatus: 'STOPPED (E↔W RED)',
+        previousSpeedKmh: 26.0,
+        speedStatus: 'APPROACHING E↔W RED',
         trustScore: 95.0,
         isAutonomous: true,
       ),
@@ -529,6 +553,31 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
         trustScore: 93.0,
         isAutonomous: true,
       ),
+      // 7d. Bypass Autonomous Car G (South Bypass clockwise -> brings road fleet to 10 active cars!)
+      SimVehicle(
+        id: 'VEH-207',
+        licensePlate: 'SLW-7742',
+        name: 'South Bypass EV',
+        role: 'autonomous',
+        category: 'Autonomous',
+        securityStatus: 'TRUSTED',
+        color: const Color(0xFFEC4899),
+        position: const Offset(172.0, 148.0),
+        headingRad: math.pi,
+        routeWaypoints: const [
+          Offset(214.0, 148.0),
+          Offset(26.0, 148.0),
+          Offset(26.0, 22.0),
+          Offset(214.0, 22.0),
+        ],
+        waypointIndex: 1,
+        currentSpeedKmh: 38.0,
+        targetCruiseSpeedKmh: 38.0,
+        previousSpeedKmh: 38.0,
+        speedStatus: 'BYPASS CRUISE',
+        trustScore: 95.0,
+        isAutonomous: true,
+      ),
       // 8. Rescue 1122 Ambulance (DIAGONALLY OPPOSITE SE Corner — Bay 1 at Rescue 1122 Hospital!)
       SimVehicle(
         id: 'AMB-701',
@@ -558,7 +607,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
         emergencyCredentialVerified: true,
         emergencyCredentialToken: 'VNT1.VANET-CA.AMB-701.HMAC-SHA256',
       ),
-      // 9. Police Patrol Unit (DIAGONALLY OPPOSITE NW Corner — Bay 1 at Police Station Thana!)
+      // 9. Police Patrol Unit (DIAGONALLY OPPOSITE NW Corner — Bay 1 at Police Station (NW))
       SimVehicle(
         id: 'POL-601',
         licensePlate: 'POL-601',
@@ -596,7 +645,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
       selectedVehicleId: 'VEH-101',
       isRunning: true,
       autonomousSpeedControl: true,
-      isNightMode: true,
+      isNightMode: false,
       followSelectedCar: false,
       showPerceptionSensors: false,
       show300mRadar: false,
@@ -764,7 +813,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
       selectedVehicleId: 'VEH-101',
       isRunning: true,
       autonomousSpeedControl: true,
-      isNightMode: true,
+      isNightMode: false,
       followSelectedCar: false,
       showPerceptionSensors: false,
       show300mRadar: false,
@@ -795,6 +844,9 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
   void switchMap(SimMapPreset preset) {
     _pairLastLogged.clear();
     _pairLastDropped.clear();
+    _connectedV2VPairs.clear();
+    _pairRiskState.clear();
+    _pairWarnLastSent.clear();
     _lastSafetyActionLogged.clear();
     _attackerLastArea.clear();
     _activeCrashPairs.clear();
@@ -810,15 +862,447 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
     state = _buildInitialState(preset);
   }
 
-  /// Launches the complete 10-step Smart Traffic Management & Accident Detection simulation:
-  /// N->S GREEN, E->W RED, Red-Light Violation, Auto Accident Detection, Police Report,
+  /// Launches the complete 10-step Accident & Emergency Mode simulation:
+  /// N->S GREEN, E->W RED, Red-Light Violation, Auto Accident Detection, Police Station Report,
   /// Rescue 1122 SOS, 5-min Road Blockage Notification, Alternative Route Suggestion & Speed Warning.
   void runSmartTrafficAccidentScenario() {
+    final currentRadius = state.v2vRadiusMeters;
     final smartMap = SimMapPreset.presets.firstWhere(
       (m) => m.id == 'smart_traffic_intersection',
       orElse: () => SimMapPreset.presets.first,
     );
     switchMap(smartMap);
+    state = state.copyWith(
+      v2vRadiusMeters: currentRadius,
+      v2vPreventionMode: false,
+    );
+  }
+
+  /// Configurable Ad-Hoc V2V Communication Radius (35m / 50m / 75m / 100m).
+  /// Defaults to 50m so ONLY genuinely nearby vehicles communicate — distant cars stay disconnected!
+  void setV2VRadius(double meters) {
+    final clamped = meters.clamp(30.0, 120.0).toDouble();
+    state = state.copyWith(v2vRadiusMeters: clamped);
+  }
+
+  void cycleV2VRadius() {
+    const options = [35.0, 50.0, 75.0, 100.0];
+    final idx = options.indexWhere((r) => (r - state.v2vRadiusMeters).abs() < 5.0);
+    final next = options[(idx + 1) % options.length];
+    state = state.copyWith(v2vRadiusMeters: next);
+  }
+
+  void toggleV2VNetwork() {
+    state = state.copyWith(showV2VNetwork: !state.showV2VNetwork);
+  }
+
+  /// Launches the 4-Way Chowk Accident Prevention & Dynamic Route Planning Scenario:
+  /// - 4-Way Chowk (N/S + E/W) + 4 Outer Alternative Bypass Routes (no red-light chowk jam)
+  /// - Same-lane V2V communication: normal V2V links connect ONLY nearby vehicles in the SAME lane
+  ///   (plus chowk collision-avoidance warnings when VEH-101 & VEH-102 converge closely!).
+  /// - Approaching vehicles (VEH-103 & VEH-104) dynamically replan onto North & South Alternative Routes.
+  /// - 10 moving vehicles on roads + 1 standing at Police Station (POL-601) + 1 at Rescue 1122 (AMB-701).
+  void runV2VAccidentPreventionScenario({double? radiusMeters}) {
+    final effectiveRadius = radiusMeters ?? state.v2vRadiusMeters;
+    final chowkMap = SimMapPreset.presets.firstWhere(
+      (m) => m.id == 'four_way_v2v_chowk',
+      orElse: () => SimMapPreset.presets.first,
+    );
+    _pairLastLogged.clear();
+    _pairLastDropped.clear();
+    _connectedV2VPairs.clear();
+    _pairRiskState.clear();
+    _pairWarnLastSent.clear();
+    _lastSafetyActionLogged.clear();
+    _attackerLastArea.clear();
+    _activeCrashPairs.clear();
+    _elapsedBlockageCountdown = 0.0;
+    _policeOnSceneElapsed = 0.0;
+    _rescueOnSceneElapsed = 0.0;
+    _roadRestoreElapsed = 0.0;
+    _violationDetectedAt = null;
+    _violationElapsedSec = 0.0;
+    _recordedMilestones.clear();
+    _signalElapsed = 0.0;
+    _spawnCounter = 9;
+
+    final now = DateTime.now();
+    final preventionVehicles = <SimVehicle>[
+      // 1. VEH-101 North -> South Main Road (Full N<->S arterial corridor)
+      SimVehicle(
+        id: 'VEH-101',
+        licensePlate: 'SLW-4821',
+        name: 'Autonomous EV (N→S)',
+        role: 'host',
+        category: 'Autonomous',
+        securityStatus: 'TRUSTED',
+        color: const Color(0xFF0EA5E9),
+        position: const Offset(113.5, 16.0),
+        headingRad: math.pi / 2,
+        routeWaypoints: const [
+          Offset(113.5, 8.0),
+          Offset(113.5, 162.0),
+          Offset(126.5, 162.0),
+          Offset(126.5, 8.0),
+        ],
+        waypointIndex: 1,
+        currentSpeedKmh: 48.0,
+        targetCruiseSpeedKmh: 48.0,
+        previousSpeedKmh: 48.0,
+        speedStatus: 'NORTH→SOUTH ROAD',
+        trustScore: 98.0,
+        isAutonomous: true,
+      ),
+      // 2. VEH-102 East -> West Main Road (Full E<->W arterial corridor)
+      SimVehicle(
+        id: 'VEH-102',
+        licensePlate: 'SLW-3318',
+        name: 'Autonomous Sedan (E→W)',
+        role: 'autonomous',
+        category: 'Autonomous',
+        securityStatus: 'TRUSTED',
+        color: const Color(0xFF8B5CF6),
+        position: const Offset(202.0, 78.5),
+        headingRad: math.pi,
+        routeWaypoints: const [
+          Offset(230.0, 78.5),
+          Offset(10.0, 78.5),
+          Offset(10.0, 91.5),
+          Offset(230.0, 91.5),
+        ],
+        waypointIndex: 1,
+        currentSpeedKmh: 52.0,
+        targetCruiseSpeedKmh: 52.0,
+        previousSpeedKmh: 52.0,
+        speedStatus: 'EAST→WEST ROAD',
+        trustScore: 96.0,
+        isAutonomous: true,
+      ),
+      // 3. VEH-103 West Bypass South -> dynamically chooses NORTH ALT ROUTE!
+      SimVehicle(
+        id: 'VEH-103',
+        licensePlate: 'SLW-5104',
+        name: 'Route-Planner EV (West)',
+        role: 'autonomous',
+        category: 'Autonomous',
+        securityStatus: 'TRUSTED',
+        color: const Color(0xFF6366F1),
+        position: const Offset(26.0, 124.0),
+        headingRad: -math.pi / 2,
+        routeWaypoints: const [
+          Offset(26.0, 91.5),
+          Offset(214.0, 91.5),
+          Offset(214.0, 148.0),
+          Offset(26.0, 148.0),
+        ],
+        waypointIndex: 0,
+        currentSpeedKmh: 38.0,
+        targetCruiseSpeedKmh: 38.0,
+        previousSpeedKmh: 38.0,
+        speedStatus: 'WEST BYPASS S→N',
+        trustScore: 96.0,
+        isAutonomous: true,
+      ),
+      // 4. VEH-104 East Bypass North -> dynamically chooses SOUTH ALT ROUTE!
+      SimVehicle(
+        id: 'VEH-104',
+        licensePlate: 'SLW-5509',
+        name: 'Route-Planner EV (East)',
+        role: 'autonomous',
+        category: 'Autonomous',
+        securityStatus: 'TRUSTED',
+        color: const Color(0xFF14B8A6),
+        position: const Offset(214.0, 48.0),
+        headingRad: math.pi / 2,
+        routeWaypoints: const [
+          Offset(214.0, 78.5),
+          Offset(26.0, 78.5),
+          Offset(26.0, 22.0),
+          Offset(214.0, 22.0),
+        ],
+        waypointIndex: 0,
+        currentSpeedKmh: 38.0,
+        targetCruiseSpeedKmh: 38.0,
+        previousSpeedKmh: 38.0,
+        speedStatus: 'EAST BYPASS N→S',
+        trustScore: 95.0,
+        isAutonomous: true,
+      ),
+      // 5. VEH-201 NW Quadrant Loop (North Bypass West -> North Main -> West Main -> West Bypass North)
+      SimVehicle(
+        id: 'VEH-201',
+        licensePlate: 'SLW-7124',
+        name: 'NW Corridor EV',
+        role: 'autonomous',
+        category: 'Autonomous',
+        securityStatus: 'TRUSTED',
+        color: const Color(0xFF10B981),
+        position: const Offset(68.0, 22.0),
+        headingRad: 0.0,
+        routeWaypoints: const [
+          Offset(26.0, 22.0),
+          Offset(113.5, 22.0),
+          Offset(113.5, 78.5),
+          Offset(26.0, 78.5),
+        ],
+        waypointIndex: 1,
+        currentSpeedKmh: 40.0,
+        targetCruiseSpeedKmh: 40.0,
+        previousSpeedKmh: 40.0,
+        speedStatus: 'NORTH ALT ROUTE',
+        trustScore: 95.0,
+        isAutonomous: true,
+      ),
+      // 6. VEH-202 NE Quadrant Loop (North Bypass East -> East Bypass North -> East Main -> North Main N-bound)
+      SimVehicle(
+        id: 'VEH-202',
+        licensePlate: 'SLW-6450',
+        name: 'NE Corridor Cruiser',
+        role: 'autonomous',
+        category: 'Autonomous',
+        securityStatus: 'TRUSTED',
+        color: const Color(0xFFF59E0B),
+        position: const Offset(170.0, 22.0),
+        headingRad: 0.0,
+        routeWaypoints: const [
+          Offset(126.5, 22.0),
+          Offset(214.0, 22.0),
+          Offset(214.0, 78.5),
+          Offset(126.5, 78.5),
+        ],
+        waypointIndex: 1,
+        currentSpeedKmh: 36.0,
+        targetCruiseSpeedKmh: 36.0,
+        previousSpeedKmh: 36.0,
+        speedStatus: 'NORTH-EAST LOOP',
+        trustScore: 94.0,
+        isAutonomous: true,
+      ),
+      // 7. VEH-203 SE Quadrant Loop (South Bypass East -> South Main N-bound -> East Main E-bound -> East Bypass South)
+      SimVehicle(
+        id: 'VEH-203',
+        licensePlate: 'SLW-8812',
+        name: 'SE Corridor Sedan',
+        role: 'autonomous',
+        category: 'Autonomous',
+        securityStatus: 'TRUSTED',
+        color: const Color(0xFFEC4899),
+        position: const Offset(172.0, 148.0),
+        headingRad: math.pi,
+        routeWaypoints: const [
+          Offset(214.0, 148.0),
+          Offset(126.5, 148.0),
+          Offset(126.5, 91.5),
+          Offset(214.0, 91.5),
+        ],
+        waypointIndex: 1,
+        currentSpeedKmh: 40.0,
+        targetCruiseSpeedKmh: 40.0,
+        previousSpeedKmh: 40.0,
+        speedStatus: 'SOUTH-EAST LOOP',
+        trustScore: 96.0,
+        isAutonomous: true,
+      ),
+      // 8. VEH-204 SW Quadrant Loop (South Bypass West -> West Bypass South -> West Main E-bound -> South Main S-bound)
+      SimVehicle(
+        id: 'VEH-204',
+        licensePlate: 'SLW-2891',
+        name: 'SW Corridor EV',
+        role: 'autonomous',
+        category: 'Autonomous',
+        securityStatus: 'TRUSTED',
+        color: const Color(0xFF06B6D4),
+        position: const Offset(72.0, 148.0),
+        headingRad: math.pi,
+        routeWaypoints: const [
+          Offset(113.5, 148.0),
+          Offset(26.0, 148.0),
+          Offset(26.0, 91.5),
+          Offset(113.5, 91.5),
+        ],
+        waypointIndex: 1,
+        currentSpeedKmh: 36.0,
+        targetCruiseSpeedKmh: 36.0,
+        previousSpeedKmh: 36.0,
+        speedStatus: 'SOUTH-WEST LOOP',
+        trustScore: 94.0,
+        isAutonomous: true,
+      ),
+      // 9. VEH-205 South -> North Main Road (Full S<->N corridor opposite phase to VEH-101)
+      SimVehicle(
+        id: 'VEH-205',
+        licensePlate: 'SLW-4190',
+        name: 'South-North EV (S→N)',
+        role: 'autonomous',
+        category: 'Autonomous',
+        securityStatus: 'TRUSTED',
+        color: const Color(0xFFF97316),
+        position: const Offset(126.5, 152.0),
+        headingRad: -math.pi / 2,
+        routeWaypoints: const [
+          Offset(126.5, 162.0),
+          Offset(126.5, 8.0),
+          Offset(113.5, 8.0),
+          Offset(113.5, 162.0),
+        ],
+        waypointIndex: 1,
+        currentSpeedKmh: 42.0,
+        targetCruiseSpeedKmh: 42.0,
+        previousSpeedKmh: 42.0,
+        speedStatus: 'SOUTH→NORTH ROAD',
+        trustScore: 95.0,
+        isAutonomous: true,
+      ),
+      // 10. VEH-206 West -> East Main Road (Full W<->E corridor opposite phase to VEH-102)
+      SimVehicle(
+        id: 'VEH-206',
+        licensePlate: 'SLW-7742',
+        name: 'West-East Hybrid (W→E)',
+        role: 'autonomous',
+        category: 'Autonomous',
+        securityStatus: 'TRUSTED',
+        color: const Color(0xFF84CC16),
+        position: const Offset(44.0, 91.5),
+        headingRad: 0.0,
+        routeWaypoints: const [
+          Offset(10.0, 91.5),
+          Offset(230.0, 91.5),
+          Offset(230.0, 78.5),
+          Offset(10.0, 78.5),
+        ],
+        waypointIndex: 1,
+        currentSpeedKmh: 44.0,
+        targetCruiseSpeedKmh: 44.0,
+        previousSpeedKmh: 44.0,
+        speedStatus: 'WEST→EAST ROAD',
+        trustScore: 95.0,
+        isAutonomous: true,
+      ),
+      // 11. VEH-207 West Bypass North -> Full Outer Ring clockwise
+      SimVehicle(
+        id: 'VEH-207',
+        licensePlate: 'SLW-9320',
+        name: 'West Bypass Cruiser',
+        role: 'autonomous',
+        category: 'Autonomous',
+        securityStatus: 'TRUSTED',
+        color: const Color(0xFFA855F7),
+        position: const Offset(26.0, 56.0),
+        headingRad: -math.pi / 2,
+        routeWaypoints: const [
+          Offset(26.0, 148.0),
+          Offset(26.0, 22.0),
+          Offset(214.0, 22.0),
+          Offset(214.0, 148.0),
+        ],
+        waypointIndex: 1,
+        currentSpeedKmh: 39.0,
+        targetCruiseSpeedKmh: 39.0,
+        previousSpeedKmh: 39.0,
+        speedStatus: 'WEST BYPASS S→N',
+        trustScore: 95.0,
+        isAutonomous: true,
+      ),
+      // 12. VEH-208 East Bypass South -> Full Outer Ring clockwise
+      SimVehicle(
+        id: 'VEH-208',
+        licensePlate: 'SLW-6184',
+        name: 'East Bypass Sedan',
+        role: 'autonomous',
+        category: 'Autonomous',
+        securityStatus: 'TRUSTED',
+        color: const Color(0xFF0284C7),
+        position: const Offset(214.0, 114.0),
+        headingRad: math.pi / 2,
+        routeWaypoints: const [
+          Offset(214.0, 22.0),
+          Offset(214.0, 148.0),
+          Offset(26.0, 148.0),
+          Offset(26.0, 22.0),
+        ],
+        waypointIndex: 1,
+        currentSpeedKmh: 39.0,
+        targetCruiseSpeedKmh: 39.0,
+        previousSpeedKmh: 39.0,
+        speedStatus: 'EAST BYPASS N→S',
+        trustScore: 95.0,
+        isAutonomous: true,
+      ),
+      // 13-14. 1 Standing at Police Station (NW) + 1 Standing at Rescue 1122 (SE)
+      SimVehicle(
+        id: 'POL-601',
+        licensePlate: 'POL-601',
+        name: 'Police Patrol Unit',
+        role: 'police',
+        category: 'Police',
+        securityStatus: 'EMERGENCY_VERIFIED',
+        color: const Color(0xFF1D4ED8),
+        position: const Offset(98.5, 44.0),
+        headingRad: 0.0,
+        routeWaypoints: const [Offset(98.5, 44.0), Offset(113.5, 44.0)],
+        waypointIndex: 1,
+        currentSpeedKmh: 0.0,
+        targetCruiseSpeedKmh: 74.0,
+        previousSpeedKmh: 0.0,
+        speedStatus: 'POLICE STANDBY',
+        interceptionStatus: 'STANDBY',
+        trustScore: 98.0,
+        isAutonomous: true,
+        emergencyCredentialVerified: true,
+        emergencyCredentialToken: 'VNT1.VANET-CA.POL-601.HMAC-SHA256',
+      ),
+      SimVehicle(
+        id: 'AMB-701',
+        licensePlate: 'RESCUE-1122',
+        name: 'Rescue 1122 Ambulance',
+        role: 'ambulance',
+        category: 'Rescue 1122',
+        securityStatus: 'EMERGENCY_VERIFIED',
+        color: const Color(0xFFDC2626),
+        position: const Offset(141.5, 126.0),
+        headingRad: math.pi,
+        routeWaypoints: const [Offset(141.5, 126.0), Offset(126.5, 126.0)],
+        waypointIndex: 1,
+        currentSpeedKmh: 0.0,
+        targetCruiseSpeedKmh: 76.0,
+        previousSpeedKmh: 0.0,
+        speedStatus: 'RESCUE 1122 STANDBY',
+        interceptionStatus: 'STANDBY',
+        trustScore: 99.0,
+        isAutonomous: true,
+        emergencyCredentialVerified: true,
+        emergencyCredentialToken: 'VNT1.VANET-CA.AMB-701.HMAC-SHA256',
+      ),
+    ];
+
+    state = SimulationState(
+      mapPreset: chowkMap,
+      vehicles: preventionVehicles,
+      selectedVehicleId: 'VEH-101',
+      isRunning: true,
+      autonomousSpeedControl: true,
+      isNightMode: false,
+      cleanRoadView: true,
+      showV2VNetwork: true,
+      showAllV2VRings: true,
+      v2vRadiusMeters: effectiveRadius,
+      v2vPreventionMode: true,
+      smartTrafficScenarioActive: false,
+      signalLockedForScenario: false,
+      nsSignalGreen: true,
+      v2vEventLogs: [
+        LifecycleEventEntry(
+          stageNumber: 1,
+          stageTitle:
+              '4-WAY CHOWK SAME-LANE V2V & ROUTE PLANNING (${effectiveRadius.round()}m)',
+          detail:
+              'Nearby same-lane cars exchange live V2V BSMs. VEH-101 & VEH-102 prevent chowk collision while VEH-103 & VEH-104 choose North/South Alternative Routes.',
+          tag: 'V2V',
+          elapsedSec: 0.0,
+          timestamp: now,
+        ),
+      ],
+    );
   }
 
   void toggleCleanRoadView() {
@@ -974,6 +1458,9 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
       case 'smart_traffic_accident':
         runSmartTrafficAccidentScenario();
         break;
+      case 'v2v_prevention':
+        runV2VAccidentPreventionScenario();
+        break;
       case 'normal':
         final circleMap = SimMapPreset.presets.firstWhere(
           (m) => m.id == 'four_road_circle',
@@ -989,6 +1476,11 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
         );
         break;
       case 'rear_speedup':
+        final circleMapRear = SimMapPreset.presets.firstWhere(
+          (m) => m.id == 'four_road_circle',
+          orElse: () => SimMapPreset.presets.last,
+        );
+        switchMap(circleMapRear);
         if (!state.autonomousSpeedControl) {
           state = state.copyWith(autonomousSpeedControl: true);
         }
@@ -996,6 +1488,11 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
         state = state.copyWith(followSelectedCar: true, zoomLevel: 1.65);
         break;
       case 'fake_roamer':
+        final circleMapRoam = SimMapPreset.presets.firstWhere(
+          (m) => m.id == 'four_road_circle',
+          orElse: () => SimMapPreset.presets.last,
+        );
+        switchMap(circleMapRoam);
         triggerAttack(
           attackerId: 'ROG-901',
           attackType: 'Fake GPS / Position Spoofing',
@@ -2051,8 +2548,16 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
   }
 
   void resetSimulation() {
+    if (state.v2vPreventionMode) {
+      runV2VAccidentPreventionScenario(radiusMeters: state.v2vRadiusMeters);
+      return;
+    }
+    final currentRadius = state.v2vRadiusMeters;
     _pairLastLogged.clear();
     _pairLastDropped.clear();
+    _connectedV2VPairs.clear();
+    _pairRiskState.clear();
+    _pairWarnLastSent.clear();
     _lastSafetyActionLogged.clear();
     _attackerLastArea.clear();
     _activeCrashPairs.clear();
@@ -2065,7 +2570,9 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
     _recordedMilestones.clear();
     _signalElapsed = 0.0;
     _spawnCounter = 9;
-    state = _buildInitialState(state.mapPreset);
+    state = _buildInitialState(state.mapPreset).copyWith(
+      v2vRadiusMeters: currentRadius,
+    );
   }
 
   // ===========================================================================
@@ -2166,7 +2673,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
     for (int i = 0; i < currentVehicles.length; i++) {
       final v = currentVehicles[i];
 
-      // Escorted vehicle being brought back to Police Thana (VIO-901) or Rescue 1122 Hospital (VEH-101)!
+      // Escorted vehicle being brought back to Police Station (VIO-901) or Rescue 1122 Hospital (VEH-101)!
       if (v.escortedByVehicleId != null) {
         SimVehicle? escort;
         for (final cand in currentVehicles) {
@@ -2178,7 +2685,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
         if (escort != null) {
           final bool isPoliceEscort = escort.role == 'police';
           // Explicit, independent, zero-overlap lane waypoints for escorted vehicles!
-          // Police Thana (NW): POL-601 takes (113.5, 44) -> Bay 1 (98.5, 44);
+          // Police Station (NW): POL-601 takes (113.5, 44) -> Bay 1 (98.5, 44);
           //   VIO-901 waits until POL-601 moves ahead (y <= 57.5), then takes (113.5, 56) -> Bay 2 (98.5, 56).
           // Rescue 1122 (SE): AMB-701 takes (126.5, 126) -> Bay 1 (141.5, 126);
           //   VEH-101 waits until AMB-701 moves ahead (y >= 99.0), then takes (126.5, 114) -> Bay 2 (141.5, 114).
@@ -2195,7 +2702,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
                 isStopped: false,
                 isCrashed: false,
                 speedStatus: isPoliceEscort
-                    ? 'FOLLOWING POLICE → THANA'
+                    ? 'FOLLOWING POLICE → STATION'
                     : 'FOLLOWING RESCUE 1122',
               ),
             );
@@ -2240,17 +2747,17 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
               isCrashed: false,
               speedStatus: arrivedBay
                   ? (isPoliceEscort
-                      ? 'PARKED AT THANA (FIR FILED)'
+                      ? 'PARKED AT STATION (FIR FILED)'
                       : 'PARKED AT RESCUE 1122')
                   : (isPoliceEscort
-                      ? 'ESCORTED → POLICE THANA'
+                      ? 'ESCORTED → POLICE STATION'
                       : 'WITH RESCUE 1122 → HOSPITAL'),
               activeDriverAlert: arrivedBay
                   ? (isPoliceEscort
-                      ? 'Safely parked in Bay 2 at Police Thana · FIR Filed'
+                      ? 'Safely parked in Bay 2 at Police Station · FIR Filed'
                       : 'Safely parked in Bay 2 at Rescue 1122 Hospital')
                   : (isPoliceEscort
-                      ? 'POL-601 escorting violator to Police Thana Bay 2'
+                      ? 'POL-601 escorting violator to Police Station Bay 2'
                       : 'AMB-701 bringing affected vehicle to Rescue 1122 Bay 2'),
             ),
           );
@@ -2273,28 +2780,33 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
         continue;
       }
 
-      // Smart Traffic emergency staging: STANDBY -> EN_ROUTE -> ON_SCENE (1.6s) -> RETURNING -> AT_STATION
+      // Emergency units parked at station bays ALWAYS stay parked until dispatched
+      // (both in Accident & Emergency Mode and in Accident Prevention Mode!).
+      if (v.isEmergency &&
+          v.activeDispatchRoute.isEmpty &&
+          (v.interceptionStatus == 'STANDBY' ||
+              v.interceptionStatus == 'AT_STATION')) {
+        nextVehicles.add(
+          v.copyWith(
+            previousSpeedKmh: v.currentSpeedKmh,
+            currentSpeedKmh: 0.0,
+            targetSpeedKmh: 0.0,
+            speedStatus: v.interceptionStatus == 'AT_STATION'
+                ? (v.role == 'ambulance'
+                    ? 'AT RESCUE 1122 HOSPITAL'
+                    : 'AT POLICE STATION · FIR FILED')
+                : (v.role == 'ambulance'
+                    ? 'RESCUE 1122 STANDBY'
+                    : 'POLICE STANDBY'),
+          ),
+        );
+        continue;
+      }
+
+      // Smart Traffic emergency staging: ON_SCENE (1.6s) -> RETURNING -> AT_STATION
       if (state.smartTrafficScenarioActive &&
           v.isEmergency &&
           v.activeDispatchRoute.isEmpty) {
-        if (v.interceptionStatus == 'STANDBY' ||
-            v.interceptionStatus == 'AT_STATION') {
-          nextVehicles.add(
-            v.copyWith(
-              previousSpeedKmh: v.currentSpeedKmh,
-              currentSpeedKmh: 0.0,
-              targetSpeedKmh: 0.0,
-              speedStatus: v.interceptionStatus == 'AT_STATION'
-                  ? (v.role == 'ambulance'
-                      ? 'AT RESCUE 1122 HOSPITAL'
-                      : 'AT POLICE THANA · FIR FILED')
-                  : (v.role == 'ambulance'
-                      ? 'RESCUE 1122 STANDBY'
-                      : 'POLICE STANDBY'),
-            ),
-          );
-          continue;
-        }
         if (v.interceptionStatus == 'ON_SCENE' &&
             state.accidentReports.isNotEmpty) {
           if (v.role == 'police') {
@@ -2312,10 +2824,10 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
                   patrolRouteLabels: const [
                     'Accident Scene',
                     'North – South Road',
-                    'Police Thana Bay 1 (NW)',
+                    'Police Station Bay 1 (NW)',
                   ],
-                  destinationLabel: 'Police Thana Bay 1',
-                  speedStatus: 'ESCORTING VIOLATOR → THANA',
+                  destinationLabel: 'Police Station Bay 1',
+                  speedStatus: 'ESCORTING VIOLATOR → STATION',
                 ),
               );
               continue;
@@ -2411,7 +2923,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
         safetyReason = 'Proceeding lawfully through intersection on N→S GREEN signal.';
       } else if (v.isSpeedReducedForAccident && activeCrashPos != null) {
         // Step 9: All 4 main road approaches receive "Traffic Incident Occurred" & slow safely!
-        // Stop positions keep Police Thana (NW y=50) & Rescue 1122 (SE y=120) gates 100% open!
+        // Stop positions keep Police Station (NW y=50) & Rescue 1122 (SE y=120) gates 100% open!
         final distToCrash = (v.position - activeCrashPos).distance;
         final bool mustStopNow =
             (v.id == 'VEH-203' && v.position.dy <= 138.0) ||
@@ -2447,6 +2959,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
           allVehicles: currentVehicles,
           map: map,
           nsSignalGreen: nextNsGreen,
+          ignoreTrafficSignals: false,
         );
         desiredSpeed = eval.targetSpeedKmh;
         maxRateKmhPerSec = eval.maxRateKmhPerSec;
@@ -2625,7 +3138,20 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
               followingDispatchRoute;
       if (!allowRealCollision && stepMeters > 0.001) {
         bool wouldOverlapOther = false;
-        for (final other in currentVehicles) {
+        // Check against ALREADY-MOVED vehicles in this tick (nextVehicles) + remaining vehicles
+        final checkPool = <SimVehicle>[
+          ...nextVehicles,
+          ...currentVehicles.skip(i + 1),
+        ];
+        // Strict acyclic forward-only no-overlap guard:
+        // - Drawn car is 6.8m x 3.3m; opposing lanes are 13.0m apart!
+        // - NEVER block for cars in opposing lanes (13m away) or behind us!
+        // - Strict lower-ID-clears-first rule guarantees ZERO multi-car deadlock cycles!
+        final double frontClearanceM = 10.5;
+        final double crossClearanceM = 7.4;
+        final double fwdX = math.cos(nextHeading);
+        final double fwdY = math.sin(nextHeading);
+        for (final other in checkPool) {
           if (other.id == v.id) continue;
           // Ignore parked off-road station units & vehicles being escorted
           if (other.escortedByVehicleId != null) continue;
@@ -2634,16 +3160,39 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
                   other.interceptionStatus == 'AT_STATION')) {
             continue;
           }
-          final distAfter = (nextPos - other.position).distance;
-          if (distAfter < 7.2 ||
-              SimCollisionMath.obbIntersects(
-                nextPos,
-                nextHeading,
-                other.position,
-                other.headingRad,
-              )) {
+          final dxO = other.position.dx - nextPos.dx;
+          final dyO = other.position.dy - nextPos.dy;
+          final distAfter = math.sqrt(dxO * dxO + dyO * dyO);
+          if (distAfter > 12.0) continue; // Fast reject: never block distant cars!
+
+          final fwdProj = dxO * fwdX + dyO * fwdY;
+          final latProj = (dxO * -fwdY + dyO * fwdX).abs();
+          final double hDot =
+              fwdX * math.cos(other.headingRad) + fwdY * math.sin(other.headingRad);
+
+          // Ignore cars moving in the opposite lane beside us (never freeze for opposing traffic!)
+          if (hDot < -0.5 && latProj > 4.2) continue;
+
+          final bool sameLaneAhead =
+              hDot > 0.45 && fwdProj > 0.5 && latProj < 3.4 && distAfter < frontClearanceM;
+          final bool crossingAhead = hDot.abs() <= 0.45 &&
+              fwdProj > 0.5 &&
+              latProj < 4.2 &&
+              distAfter < crossClearanceM &&
+              v.id.compareTo(other.id) > 0;
+          final bool trueObbHit = SimCollisionMath.obbIntersects(
+            nextPos,
+            nextHeading,
+            other.position,
+            other.headingRad,
+          );
+
+          if (sameLaneAhead || crossingAhead || trueObbHit) {
             final distBefore = (v.position - other.position).distance;
-            if (distAfter <= distBefore + 0.1) {
+            // For true OBB contact on perpendicular cars, lower ID still clears out so both never freeze!
+            final bool lowerIdClearsCross =
+                hDot.abs() <= 0.45 && !sameLaneAhead && v.id.compareTo(other.id) < 0;
+            if (!lowerIdClearsCross && distAfter <= distBefore + 0.15) {
               wouldOverlapOther = true;
               break;
             }
@@ -2652,7 +3201,9 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
         if (wouldOverlapOther) {
           nextPos = v.position;
           committedSpeed = 0.0;
-          status = 'HOLDING (CLEARANCE)';
+          status = state.v2vPreventionMode
+              ? 'EMERGENCY BRAKE (PREVENTED)'
+              : 'HOLDING (CLEARANCE)';
         }
       }
 
@@ -2706,7 +3257,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
             escortedByVehicleId: 'POL-601',
             isStopped: false,
             isCrashed: false,
-            speedStatus: 'ESCORTED → POLICE THANA',
+            speedStatus: 'ESCORTED → POLICE STATION',
           );
         } else if (rescueJustStartedReturn && car.id == 'VEH-101') {
           nextVehicles[i] = car.copyWith(
@@ -2760,20 +3311,24 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
       }
     }
 
-    // 3. Ordinary 50m Haversine Geodesic V2V Communication + Delivery Status Tracking
+    // 3. Dynamic Ad-Hoc V2V Communication (Configurable Radius) + Approaching Risk & Prevention Logs
     _elapsedSinceLastBsmLog += _dtSeconds;
-    final shouldLogBsm = _elapsedSinceLastBsmLog >= 0.9;
+    final shouldLogBsm = _elapsedSinceLastBsmLog >= 0.45;
     if (shouldLogBsm) {
       _elapsedSinceLastBsmLog = 0.0;
     }
 
+    final double activeRadius = state.v2vRadiusMeters;
     final activeLinks = <ActiveV2VLink>[];
     final newV2vLogs = <V2VMessageLog>[];
+    final newV2vEvents = <LifecycleEventEntry>[];
+    int preventedDelta = 0;
     int newExchangeCount = 0;
     int dAcc = 0, dRej = 0, dDrop = 0, dInv = 0, dExp = 0;
 
     final sentAdded = <String, List<V2VMessageLog>>{};
     final recvAdded = <String, List<V2VMessageLog>>{};
+    final connectedPeersMap = <String, List<String>>{};
 
     if (areaRoamingAlerts.isNotEmpty) {
       for (final v in nextVehicles) {
@@ -2783,45 +3338,366 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
       }
     }
 
+    bool isParkedStationUnit(SimVehicle v) =>
+        (v.isEmergency &&
+            (v.interceptionStatus == 'STANDBY' ||
+                v.interceptionStatus == 'AT_STATION')) ||
+        (v.escortedByVehicleId != null && v.isStopped);
+
+    bool isSameLanePair(SimVehicle a, SimVehicle b) {
+      final double ax = math.cos(a.headingRad);
+      final double ay = math.sin(a.headingRad);
+      final double bx = math.cos(b.headingRad);
+      final double by = math.sin(b.headingRad);
+      final double hDot = ax * bx + ay * by;
+      if (hDot < 0.72) return false; // Must travel in same lane direction
+      final double dx = b.position.dx - a.position.dx;
+      final double dy = b.position.dy - a.position.dy;
+      final double lat = (dx * -ay + dy * ax).abs();
+      return lat <= 4.5; // Same lane corridor (no links jumping across buildings/opposite lanes!)
+    }
+
     for (int i = 0; i < nextVehicles.length; i++) {
       for (int j = i + 1; j < nextVehicles.length; j++) {
         final a = nextVehicles[i];
         final b = nextVehicles[j];
-        // True Haversine geodesic distance in meters!
-        final distGeo = map.geodesicDistanceMeters(a.position, b.position);
+        final String pairKey = '${a.id}|${b.id}';
 
-        if (distGeo <= map.v2vRangeMeters) {
+        // Skip off-road parked standby units from ad-hoc active link clutter
+        if (isParkedStationUnit(a) || isParkedStationUnit(b)) {
+          _connectedV2VPairs.remove(pairKey);
+          _pairRiskState.remove(pairKey);
+          continue;
+        }
+
+        // Real X/Y coordinate-based Euclidean distance in meters
+        final double distXy = (a.position - b.position).distance;
+        final bool wasConnected = _connectedV2VPairs.contains(pairKey);
+
+        // Evaluate approaching risk first so chowk collision-avoidance pairs can also warn each other!
+        final PairApproachAnalysis preApproach =
+            (distXy <= activeRadius && !a.isCrashed && !b.isCrashed)
+                ? AutonomousSafetyController.analyzePairApproach(a, b)
+                : PairApproachAnalysis(
+                    distanceMeters: distXy,
+                    closingSpeedMs: 0.0,
+                    isApproaching: false,
+                    ttcSeconds: null,
+                    cpaDistanceMeters: distXy,
+                    riskLevel: SafetyRiskStatus.safe,
+                  );
+
+        final bool sameLane = isSameLanePair(a, b);
+        final bool chowkCollisionRisk = preApproach.isApproaching &&
+            preApproach.riskLevel != SafetyRiskStatus.safe;
+        final bool canConnectV2V =
+            distXy <= activeRadius && (sameLane || chowkCollisionRisk);
+
+        if (canConnectV2V) {
+          connectedPeersMap.putIfAbsent(a.id, () => []).add(b.id);
+          connectedPeersMap.putIfAbsent(b.id, () => []).add(a.id);
+
+          // (3a) Dynamic Ad-Hoc CONNECT event when entering same-lane communication radius
+          if (!wasConnected) {
+            _connectedV2VPairs.add(pairKey);
+            final (aLat, aLng) = map.metersToGps(a.position);
+            final area = map.nearestAreaName(a.position);
+            newV2vEvents.add(
+              LifecycleEventEntry(
+                stageNumber: 1,
+                stageTitle: 'V2V CONNECTED: ${a.id} ↔ ${b.id}',
+                detail:
+                    '${sameLane ? "Same-lane" : "Chowk approach"} ${activeRadius.round()}m link (${distXy.toStringAsFixed(1)}m) · X/Y (${a.position.dx.round()},${a.position.dy.round()}) ↔ (${b.position.dx.round()},${b.position.dy.round()})',
+                tag: 'V2V_CONN',
+                elapsedSec: nextSimElapsed,
+                timestamp: now,
+              ),
+            );
+            final connMsg = V2VMessageLog(
+              id: 'V2V-CON-${_logSeq++}',
+              senderId: a.id,
+              senderPlate: a.licensePlate,
+              receiverId: b.id,
+              distanceMeters: distXy,
+              senderSpeedKmh: a.currentSpeedKmh,
+              headingDeg: a.headingDeg,
+              gpsLat: aLat,
+              gpsLng: aLng,
+              areaName: area,
+              messageType: 'V2V_CONNECTED',
+              channel: 'V2V_50M',
+              payloadText:
+                  'CONNECTED (${sameLane ? "Same Lane" : "Chowk Alert"}): ${a.id} ↔ ${b.id} (${distXy.toStringAsFixed(1)}m ≤ ${activeRadius.round()}m).',
+              accepted: true,
+              deliveryStatus: V2VDeliveryStatus.accepted,
+              statusReason: 'Entered ${activeRadius.round()}m same-lane V2V radius',
+              timestamp: now,
+            );
+            newV2vLogs.add(connMsg);
+            sentAdded.putIfAbsent(a.id, () => []).add(connMsg);
+            recvAdded.putIfAbsent(b.id, () => []).add(connMsg);
+            dAcc++;
+            newExchangeCount++;
+          }
+
+          // (3b) Real-Time Approaching Detection & Dynamic Risk Calculation (LOW / MEDIUM / HIGH)
+          final PairApproachAnalysis approach = preApproach;
+
+          final SafetyRiskStatus prevRisk =
+              _pairRiskState[pairKey] ?? SafetyRiskStatus.safe;
+          final SafetyRiskStatus currRisk = approach.riskLevel;
+
+          if (currRisk != prevRisk) {
+            _pairRiskState[pairKey] = currRisk;
+            final ttcTxt = approach.ttcSeconds != null
+                ? 'TTC ${approach.ttcSeconds!.toStringAsFixed(1)}s'
+                : 'monitoring';
+            final (aLat, aLng) = map.metersToGps(a.position);
+            final (bLat, bLng) = map.metersToGps(b.position);
+            final area = map.nearestAreaName(a.position);
+
+            if (currRisk == SafetyRiskStatus.caution) {
+              newV2vEvents.add(
+                LifecycleEventEntry(
+                  stageNumber: 2,
+                  stageTitle: 'APPROACHING DETECTED (LOW RISK): ${a.id} ↔ ${b.id}',
+                  detail:
+                      'Car ${b.id} is coming closer to ${a.id} (${distXy.toStringAsFixed(1)}m · closing ${(approach.closingSpeedMs * 3.6).round()} km/h · $ttcTxt) — monitoring via V2V',
+                  tag: 'V2V_RISK',
+                  elapsedSec: nextSimElapsed,
+                  timestamp: now,
+                ),
+              );
+            } else if (currRisk == SafetyRiskStatus.warning) {
+              newV2vEvents.add(
+                LifecycleEventEntry(
+                  stageNumber: 3,
+                  stageTitle: 'WARNING FLAG · MEDIUM RISK: ${a.id} ↔ ${b.id}',
+                  detail:
+                      'Car ${b.id} is coming closer (${distXy.toStringAsFixed(1)}m, $ttcTxt) — bidirectional V2V warning sent, slowing down automatically',
+                  tag: 'V2V_WARN',
+                  elapsedSec: nextSimElapsed,
+                  timestamp: now,
+                ),
+              );
+              // Bidirectional V2V COLLISION_WARNING exchange (A -> B and B -> A)
+              final warnAB = V2VMessageLog(
+                id: 'V2V-WRN-${_logSeq++}',
+                senderId: a.id,
+                senderPlate: a.licensePlate,
+                receiverId: b.id,
+                distanceMeters: distXy,
+                senderSpeedKmh: a.currentSpeedKmh,
+                headingDeg: a.headingDeg,
+                gpsLat: aLat,
+                gpsLng: aLng,
+                areaName: area,
+                messageType: 'COLLISION_WARNING',
+                channel: 'V2V_50M',
+                payloadText:
+                    'Car ${b.id} is coming closer (${distXy.toStringAsFixed(1)}m, $ttcTxt) — MEDIUM RISK warning sent, slowing down!',
+                accepted: true,
+                deliveryStatus: V2VDeliveryStatus.accepted,
+                statusReason: 'Autonomous V2V medium-risk collision warning',
+                timestamp: now,
+              );
+              final warnBA = V2VMessageLog(
+                id: 'V2V-WRN-${_logSeq++}',
+                senderId: b.id,
+                senderPlate: b.licensePlate,
+                receiverId: a.id,
+                distanceMeters: distXy,
+                senderSpeedKmh: b.currentSpeedKmh,
+                headingDeg: b.headingDeg,
+                gpsLat: bLat,
+                gpsLng: bLng,
+                areaName: area,
+                messageType: 'COLLISION_WARNING',
+                channel: 'V2V_50M',
+                payloadText:
+                    'Car ${a.id} is coming closer (${distXy.toStringAsFixed(1)}m, $ttcTxt) — V2V warning received, slowing down!',
+                accepted: true,
+                deliveryStatus: V2VDeliveryStatus.accepted,
+                statusReason: 'Bidirectional V2V warning acknowledgment',
+                timestamp: now,
+              );
+              newV2vLogs.addAll([warnAB, warnBA]);
+              sentAdded.putIfAbsent(a.id, () => []).add(warnAB);
+              recvAdded.putIfAbsent(b.id, () => []).add(warnAB);
+              sentAdded.putIfAbsent(b.id, () => []).add(warnBA);
+              recvAdded.putIfAbsent(a.id, () => []).add(warnBA);
+              dAcc += 2;
+              newExchangeCount += 2;
+              _pairWarnLastSent[pairKey] = now;
+            } else if (currRisk == SafetyRiskStatus.critical) {
+              newV2vEvents.add(
+                LifecycleEventEntry(
+                  stageNumber: 4,
+                  stageTitle: 'EMERGENCY BRAKING · HIGH RISK: ${a.id} ↔ ${b.id}',
+                  detail:
+                      'Car ${b.id} is coming very close (${distXy.toStringAsFixed(1)}m, $ttcTxt) — emergency braking & flashing V2V alert activated!',
+                  tag: 'V2V_BRAKE',
+                  elapsedSec: nextSimElapsed,
+                  timestamp: now,
+                ),
+              );
+              final emgAB = V2VMessageLog(
+                id: 'V2V-EMG-${_logSeq++}',
+                senderId: a.id,
+                senderPlate: a.licensePlate,
+                receiverId: b.id,
+                distanceMeters: distXy,
+                senderSpeedKmh: a.currentSpeedKmh,
+                headingDeg: a.headingDeg,
+                gpsLat: aLat,
+                gpsLng: aLng,
+                areaName: area,
+                messageType: 'EMERGENCY_BRAKE',
+                channel: 'V2V_50M',
+                payloadText:
+                    'Car ${b.id} is coming very close (${distXy.toStringAsFixed(1)}m, $ttcTxt) — HIGH RISK, EMERGENCY BRAKING ACTIVATED!',
+                accepted: true,
+                deliveryStatus: V2VDeliveryStatus.accepted,
+                statusReason: 'Autonomous V2V high-risk emergency braking alert',
+                timestamp: now,
+              );
+              final emgBA = V2VMessageLog(
+                id: 'V2V-EMG-${_logSeq++}',
+                senderId: b.id,
+                senderPlate: b.licensePlate,
+                receiverId: a.id,
+                distanceMeters: distXy,
+                senderSpeedKmh: b.currentSpeedKmh,
+                headingDeg: b.headingDeg,
+                gpsLat: bLat,
+                gpsLng: bLng,
+                areaName: area,
+                messageType: 'EMERGENCY_BRAKE',
+                channel: 'V2V_50M',
+                payloadText:
+                    'Car ${a.id} is coming very close (${distXy.toStringAsFixed(1)}m, $ttcTxt) — emergency brake engaged to prevent collision!',
+                accepted: true,
+                deliveryStatus: V2VDeliveryStatus.accepted,
+                statusReason: 'Bidirectional emergency braking confirmation',
+                timestamp: now,
+              );
+              newV2vLogs.addAll([emgAB, emgBA]);
+              sentAdded.putIfAbsent(a.id, () => []).add(emgAB);
+              recvAdded.putIfAbsent(b.id, () => []).add(emgAB);
+              sentAdded.putIfAbsent(b.id, () => []).add(emgBA);
+              recvAdded.putIfAbsent(a.id, () => []).add(emgBA);
+              dAcc += 2;
+              newExchangeCount += 2;
+              _pairWarnLastSent[pairKey] = now;
+            } else if (currRisk == SafetyRiskStatus.safe &&
+                (prevRisk == SafetyRiskStatus.warning ||
+                    prevRisk == SafetyRiskStatus.critical) &&
+                !a.isCrashed &&
+                !b.isCrashed) {
+              preventedDelta++;
+              newV2vEvents.add(
+                LifecycleEventEntry(
+                  stageNumber: 5,
+                  stageTitle: 'ACCIDENT PREVENTED: ${a.id} & ${b.id}',
+                  detail:
+                      'Collision successfully avoided via V2V warning + autonomous speed/brake control (clearance ${distXy.toStringAsFixed(1)}m). Normal flow resumed.',
+                  tag: 'PREVENTED',
+                  elapsedSec: nextSimElapsed,
+                  timestamp: now,
+                ),
+              );
+              final prevMsg = V2VMessageLog(
+                id: 'V2V-PRV-${_logSeq++}',
+                senderId: a.id,
+                senderPlate: a.licensePlate,
+                receiverId: b.id,
+                distanceMeters: distXy,
+                senderSpeedKmh: a.currentSpeedKmh,
+                headingDeg: a.headingDeg,
+                gpsLat: aLat,
+                gpsLng: aLng,
+                areaName: area,
+                messageType: 'ACCIDENT_PREVENTED',
+                channel: 'V2V_50M',
+                payloadText:
+                    'ACCIDENT PREVENTED (${a.id} ↔ ${b.id}): Danger resolved safely at ${distXy.toStringAsFixed(1)}m. Resuming normal cruise.',
+                accepted: true,
+                deliveryStatus: V2VDeliveryStatus.accepted,
+                statusReason: 'Autonomous collision prevention succeeded',
+                timestamp: now,
+              );
+              newV2vLogs.add(prevMsg);
+              sentAdded.putIfAbsent(a.id, () => []).add(prevMsg);
+              recvAdded.putIfAbsent(b.id, () => []).add(prevMsg);
+              dAcc++;
+              newExchangeCount++;
+            }
+          }
+
           final isRogueLink = a.isAttacking ||
               b.isAttacking ||
               a.role == 'rogue' ||
               b.role == 'rogue';
-          final isAlertLink = isRogueLink || a.isCrashed || b.isCrashed;
+          final isRiskAlert = currRisk == SafetyRiskStatus.warning ||
+              currRisk == SafetyRiskStatus.critical;
+          final isAlertLink =
+              isRogueLink || a.isCrashed || b.isCrashed || isRiskAlert;
+
           activeLinks.add(
             ActiveV2VLink(
               fromId: a.id,
               toId: b.id,
               fromPos: a.position,
               toPos: b.position,
-              distanceMeters: distGeo,
+              distanceMeters: distXy,
               isAlert: isAlertLink,
               accepted: !isRogueLink,
               messageType: isRogueLink
                   ? 'REJECTED_BSM'
                   : (a.isCrashed || b.isCrashed
                       ? 'ACCIDENT_WARN'
-                      : 'BSM_TELEMETRY'),
+                      : (currRisk == SafetyRiskStatus.critical
+                          ? 'EMERGENCY_BRAKE'
+                          : (currRisk == SafetyRiskStatus.warning
+                              ? 'COLLISION_WARNING'
+                              : 'BSM_TELEMETRY'))),
+              riskLevel: currRisk,
+              isApproaching: approach.isApproaching,
+              ttcSeconds: approach.ttcSeconds,
             ),
           );
 
           if (shouldLogBsm) {
-            final pairKey = '${a.id}_${b.id}';
             final lastTime = _pairLastLogged[pairKey];
+            // Update faster (900ms) when cars are actively approaching closer inside each other's radius!
+            final int minIntervalMs =
+                (approach.isApproaching || distXy < activeRadius * 0.65)
+                    ? 900
+                    : 1600;
             if (lastTime == null ||
-                now.difference(lastTime).inMilliseconds >= 1600) {
+                now.difference(lastTime).inMilliseconds >= minIntervalMs) {
               _pairLastLogged[pairKey] = now;
 
-              final msgAB = _buildOrdinaryBsm(a, b, distGeo, map, now);
-              final msgBA = _buildOrdinaryBsm(b, a, distGeo, map, now);
+              final msgAB = _buildOrdinaryBsm(
+                a,
+                b,
+                distXy,
+                map,
+                now,
+                isApproaching: approach.isApproaching,
+                ttcSeconds: approach.ttcSeconds,
+                radiusMeters: activeRadius,
+              );
+              final msgBA = _buildOrdinaryBsm(
+                b,
+                a,
+                distXy,
+                map,
+                now,
+                isApproaching: approach.isApproaching,
+                ttcSeconds: approach.ttcSeconds,
+                radiusMeters: activeRadius,
+              );
 
               for (final m in [msgAB, msgBA]) {
                 newV2vLogs.add(m);
@@ -2871,56 +3747,237 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
               }
             }
           }
-        } else if (shouldLogBsm &&
-            distGeo > map.v2vRangeMeters &&
-            distGeo <= 65.0) {
-          // Track DROPPED packets just outside the 50m radio horizon (throttled cleanly)
-          final dropKey = '${a.id}_${b.id}';
-          final lastDrop = _pairLastDropped[dropKey];
-          if (lastDrop == null || now.difference(lastDrop).inSeconds >= 6) {
-            _pairLastDropped[dropKey] = now;
+        } else {
+          // (3c) Dynamic Ad-Hoc DISCONNECT event when moving outside communication radius
+          if (wasConnected) {
+            _connectedV2VPairs.remove(pairKey);
+            final prevR = _pairRiskState.remove(pairKey);
+            if ((prevR == SafetyRiskStatus.warning ||
+                    prevR == SafetyRiskStatus.critical) &&
+                !a.isCrashed &&
+                !b.isCrashed) {
+              preventedDelta++;
+              newV2vEvents.add(
+                LifecycleEventEntry(
+                  stageNumber: 5,
+                  stageTitle: 'ACCIDENT PREVENTED: ${a.id} & ${b.id}',
+                  detail: 'Separated safely beyond collision envelope.',
+                  tag: 'PREVENTED',
+                  elapsedSec: nextSimElapsed,
+                  timestamp: now,
+                ),
+              );
+            }
             final (aLat, aLng) = map.metersToGps(a.position);
-            final aArea = map.nearestAreaName(a.position);
-            final droppedMsg = V2VMessageLog(
-              id: 'BSM-${_logSeq++}',
+            final area = map.nearestAreaName(a.position);
+            newV2vEvents.add(
+              LifecycleEventEntry(
+                stageNumber: 1,
+                stageTitle: 'V2V DISCONNECTED: ${a.id} ✕ ${b.id}',
+                detail:
+                    'Moved outside ${activeRadius.round()}m range (${distXy.toStringAsFixed(1)}m > ${activeRadius.round()}m)',
+                tag: 'V2V_DISC',
+                elapsedSec: nextSimElapsed,
+                timestamp: now,
+              ),
+            );
+            final discMsg = V2VMessageLog(
+              id: 'V2V-DSC-${_logSeq++}',
               senderId: a.id,
               senderPlate: a.licensePlate,
               receiverId: b.id,
-              distanceMeters: distGeo,
+              distanceMeters: distXy,
               senderSpeedKmh: a.currentSpeedKmh,
               headingDeg: a.headingDeg,
               gpsLat: aLat,
               gpsLng: aLng,
-              areaName: aArea,
-              messageType: 'BSM_TELEMETRY',
+              areaName: area,
+              messageType: 'V2V_DISCONNECTED',
               channel: 'V2V_50M',
               payloadText:
-                  'DROPPED BSM [${a.licensePlate}]: ${distGeo.toStringAsFixed(1)}m exceeds 50m Haversine V2V range (Heading ${a.headingDeg.toStringAsFixed(0)}° ${a.compassDir})',
+                  'DISCONNECTED: ${a.id} ✕ ${b.id} left ${activeRadius.round()}m V2V range (${distXy.toStringAsFixed(1)}m).',
               accepted: false,
               deliveryStatus: V2VDeliveryStatus.dropped,
-              statusReason: 'Out of 50m geodesic radio range',
-              isNetworkWide: false,
+              statusReason: 'Moved outside ${activeRadius.round()}m V2V radius',
               timestamp: now,
             );
-            newV2vLogs.add(droppedMsg);
-            sentAdded.putIfAbsent(a.id, () => []).add(droppedMsg);
+            newV2vLogs.add(discMsg);
             dDrop++;
+          } else if (shouldLogBsm &&
+              distXy > activeRadius &&
+              distXy <= activeRadius + 20.0) {
+            // Track DROPPED packets just outside the radio horizon (throttled cleanly)
+            final lastDrop = _pairLastDropped[pairKey];
+            if (lastDrop == null || now.difference(lastDrop).inSeconds >= 6) {
+              _pairLastDropped[pairKey] = now;
+              final (aLat, aLng) = map.metersToGps(a.position);
+              final aArea = map.nearestAreaName(a.position);
+              final droppedMsg = V2VMessageLog(
+                id: 'BSM-${_logSeq++}',
+                senderId: a.id,
+                senderPlate: a.licensePlate,
+                receiverId: b.id,
+                distanceMeters: distXy,
+                senderSpeedKmh: a.currentSpeedKmh,
+                headingDeg: a.headingDeg,
+                gpsLat: aLat,
+                gpsLng: aLng,
+                areaName: aArea,
+                messageType: 'BSM_TELEMETRY',
+                channel: 'V2V_50M',
+                payloadText:
+                    'DROPPED BSM [${a.licensePlate}]: ${distXy.toStringAsFixed(1)}m exceeds ${activeRadius.round()}m V2V radius',
+                accepted: false,
+                deliveryStatus: V2VDeliveryStatus.dropped,
+                statusReason: 'Out of ${activeRadius.round()}m V2V radio range',
+                isNetworkWide: false,
+                timestamp: now,
+              );
+              newV2vLogs.add(droppedMsg);
+              sentAdded.putIfAbsent(a.id, () => []).add(droppedMsg);
+              dDrop++;
+            }
           }
         }
       }
     }
 
-    // 4. Update each vehicle's Sent & Received histories separately
+    // 4. Update each vehicle's Sent, Received, Live Connected Peers & Dynamic V2V Route Planning
+    final bool trigger4WayReroute = state.v2vPreventionMode &&
+        map.id == 'four_way_v2v_chowk' &&
+        (activeLinks.any((l) =>
+                l.riskLevel == SafetyRiskStatus.warning ||
+                l.riskLevel == SafetyRiskStatus.critical) ||
+            nextSimElapsed >= 1.8);
+
     final vehiclesWithHistory = nextVehicles.map((v) {
       final newSent = sentAdded[v.id];
       final newRecv = recvAdded[v.id];
-      if ((newSent == null || newSent.isEmpty) &&
-          (newRecv == null || newRecv.isEmpty)) {
-        return v;
+      final peers = connectedPeersMap[v.id] ?? const <String>[];
+      final mergedSent =
+          newSent != null ? [...newSent, ...v.sentMessages] : v.sentMessages;
+      final mergedRecv =
+          newRecv != null ? [...newRecv, ...v.receivedMessages] : v.receivedMessages;
+
+      // Dynamic Alternative Route Planning on 4-Way Chowk via nearby RSU relay!
+      if (trigger4WayReroute &&
+          v.id == 'VEH-103' &&
+          !v.isRerouting &&
+          v.position.dx <= 36.0) {
+        final (lat, lng) = map.metersToGps(v.position);
+        const northAltRoute = <Offset>[
+          Offset(26.0, 22.0),
+          Offset(214.0, 22.0),
+          Offset(214.0, 148.0),
+          Offset(26.0, 148.0),
+        ];
+        final rerouteMsg = V2VMessageLog(
+          id: 'V2V-RTE-${_logSeq++}',
+          senderId: 'RSU-WEST',
+          senderPlate: 'RSU-03',
+          receiverId: v.id,
+          distanceMeters: 22.0,
+          senderSpeedKmh: v.currentSpeedKmh,
+          headingDeg: v.headingDeg,
+          gpsLat: lat,
+          gpsLng: lng,
+          areaName: 'North Alternative Route',
+          messageType: 'ALT_ROUTE_PLANNED',
+          channel: 'V2I_MULTIHOP',
+          payloadText:
+              'ROUTE REPLAN (${v.id}): 4-Way Chowk slowdown ahead — dynamically choosing North Alternative Route ↪',
+          accepted: true,
+          deliveryStatus: V2VDeliveryStatus.accepted,
+          statusReason: 'Local RSU-relayed dynamic route planning',
+          timestamp: now,
+        );
+        newV2vLogs.add(rerouteMsg);
+        newV2vEvents.add(
+          LifecycleEventEntry(
+            stageNumber: 4,
+            stageTitle: 'ALT ROUTE CHOSEN: ${v.id} → North Alternative Route',
+            detail:
+                'Received 4-Way Chowk hazard alert · Dynamically replanned clockwise onto North Alternative Route.',
+            tag: 'V2V_ROUTE',
+            elapsedSec: nextSimElapsed,
+            timestamp: now,
+          ),
+        );
+        return v.copyWith(
+          routeWaypoints: northAltRoute,
+          waypointIndex: 0,
+          isRerouting: true,
+          destinationLabel: 'North Alternative Route',
+          speedStatus: 'ALT ROUTE (NORTH BYPASS)',
+          activeDriverAlert:
+              'Chowk Slowdown Ahead · Dynamically chose North Alternative Route ↪',
+          connectedPeerIds: peers,
+          sentMessages:
+              mergedSent.length > 40 ? mergedSent.sublist(0, 40) : mergedSent,
+          receivedMessages: [rerouteMsg, ...mergedRecv].take(40).toList(),
+        );
       }
-      final mergedSent = newSent != null ? [...newSent, ...v.sentMessages] : v.sentMessages;
-      final mergedRecv = newRecv != null ? [...newRecv, ...v.receivedMessages] : v.receivedMessages;
+
+      if (trigger4WayReroute &&
+          v.id == 'VEH-104' &&
+          !v.isRerouting &&
+          v.position.dx >= 204.0) {
+        final (lat, lng) = map.metersToGps(v.position);
+        const southAltRoute = <Offset>[
+          Offset(214.0, 148.0),
+          Offset(26.0, 148.0),
+          Offset(26.0, 22.0),
+          Offset(214.0, 22.0),
+        ];
+        final rerouteMsg = V2VMessageLog(
+          id: 'V2V-RTE-${_logSeq++}',
+          senderId: 'RSU-EAST',
+          senderPlate: 'RSU-04',
+          receiverId: v.id,
+          distanceMeters: 24.0,
+          senderSpeedKmh: v.currentSpeedKmh,
+          headingDeg: v.headingDeg,
+          gpsLat: lat,
+          gpsLng: lng,
+          areaName: 'South Alternative Route',
+          messageType: 'ALT_ROUTE_PLANNED',
+          channel: 'V2I_MULTIHOP',
+          payloadText:
+              'ROUTE REPLAN (${v.id}): 4-Way Chowk braking ahead — dynamically choosing South Alternative Route ↪',
+          accepted: true,
+          deliveryStatus: V2VDeliveryStatus.accepted,
+          statusReason: 'Local RSU-relayed dynamic route planning',
+          timestamp: now,
+        );
+        newV2vLogs.add(rerouteMsg);
+        newV2vEvents.add(
+          LifecycleEventEntry(
+            stageNumber: 4,
+            stageTitle: 'ALT ROUTE CHOSEN: ${v.id} → South Alternative Route',
+            detail:
+                'Received 4-Way Chowk hazard alert · Dynamically replanned clockwise onto South Alternative Route.',
+            tag: 'V2V_ROUTE',
+            elapsedSec: nextSimElapsed,
+            timestamp: now,
+          ),
+        );
+        return v.copyWith(
+          routeWaypoints: southAltRoute,
+          waypointIndex: 0,
+          isRerouting: true,
+          destinationLabel: 'South Alternative Route',
+          speedStatus: 'ALT ROUTE (SOUTH BYPASS)',
+          activeDriverAlert:
+              'Chowk Slowdown Ahead · Dynamically chose South Alternative Route ↪',
+          connectedPeerIds: peers,
+          sentMessages:
+              mergedSent.length > 40 ? mergedSent.sublist(0, 40) : mergedSent,
+          receivedMessages: [rerouteMsg, ...mergedRecv].take(40).toList(),
+        );
+      }
+
       return v.copyWith(
+        connectedPeerIds: peers,
         sentMessages:
             mergedSent.length > 40 ? mergedSent.sublist(0, 40) : mergedSent,
         receivedMessages:
@@ -2949,9 +4006,9 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
           final d = map.geodesicDistanceMeters(policeCar.position, off.position);
           final String nextStatus;
           if (policeCar.interceptionStatus == 'AT_STATION') {
-            nextStatus = 'FIR FILED (AT THANA)';
+            nextStatus = 'FIR FILED (AT STATION)';
           } else if (policeCar.interceptionStatus == 'RETURNING') {
-            nextStatus = 'ESCORT → THANA';
+            nextStatus = 'ESCORT → STATION';
           } else if (policeCar.interceptionStatus == 'ON_SCENE' || d < 22.0) {
             nextStatus = 'ON_SCENE';
           } else {
@@ -3150,16 +4207,16 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
           ? updatedRescueAlerts.first.status
           : nextPopup.rescueStatus;
 
-      // Build granular Police Thana & Rescue 1122 stage descriptions
+      // Build granular Police Station & Rescue 1122 stage descriptions
       final String polDetail;
-      if (latestPolStatus == 'FIR FILED (AT THANA)') {
-        polDetail = 'FIR FILED – IN CUSTODY at NW Police Thana';
-      } else if (latestPolStatus == 'ESCORT → THANA') {
-        polDetail = '${nextPopup.violatorPlate ?? "LEA-9019"} – POLICE CUSTODY · Escorting to Thana';
+      if (latestPolStatus == 'FIR FILED (AT STATION)') {
+        polDetail = 'FIR FILED – IN CUSTODY at NW Police Station';
+      } else if (latestPolStatus == 'ESCORT → STATION') {
+        polDetail = '${nextPopup.violatorPlate ?? "LEA-9019"} – POLICE CUSTODY · Escorting to Station';
       } else if (latestPolStatus == 'ON_SCENE') {
         polDetail = '${nextPopup.violatorPlate ?? "LEA-9019"} – POLICE CUSTODY · Securing violator';
       } else {
-        polDetail = 'REPORT RECEIVED · POL-601 dispatched from NW Thana (Green Wave)';
+        polDetail = 'REPORT RECEIVED · POL-601 dispatched from NW Station (Green Wave)';
       }
 
       final String resDetail;
@@ -3210,15 +4267,15 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
         stageNum = math.max(stageNum, 9);
         stageName = 'Police Custody & Rescue Operation';
       }
-      if (latestPolStatus == 'ESCORT → THANA') {
-        recordOnce('pol_escort', 9, 'POLICE: Violator escorted to Police Thana',
-            'POL-601 escorting ${nextPopup.violatorPlate} to NW Police Thana Bay 2', 'POLICE');
+      if (latestPolStatus == 'ESCORT → STATION') {
+        recordOnce('pol_escort', 9, 'POLICE: Violator escorted to Police Station',
+            'POL-601 escorting ${nextPopup.violatorPlate} to NW Police Station Bay 2', 'POLICE');
         stageNum = math.max(stageNum, 9);
         stageName = 'Police Escort & Rescue Transport';
       }
-      if (latestPolStatus == 'FIR FILED (AT THANA)') {
+      if (latestPolStatus == 'FIR FILED (AT STATION)') {
         recordOnce('pol_fir', 9, 'POLICE: FIR FILED – IN CUSTODY',
-            '${nextPopup.violatorPlate} parked in Bay 2 at NW Police Thana', 'POLICE');
+            '${nextPopup.violatorPlate} parked in Bay 2 at NW Police Station', 'POLICE');
         stageNum = math.max(stageNum, 9);
         stageName = 'FIR Filed · Rescue Operation';
       }
@@ -3246,8 +4303,8 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
               ambCar.interceptionStatus == 'AT_STATION';
       final bool bothHandled =
           (latestPolStatus == 'ON_SCENE' ||
-              latestPolStatus == 'ESCORT → THANA' ||
-              latestPolStatus == 'FIR FILED (AT THANA)') &&
+              latestPolStatus == 'ESCORT → STATION' ||
+              latestPolStatus == 'FIR FILED (AT STATION)') &&
           (latestResStatus == 'ON_SCENE' ||
               latestResStatus == 'TO HOSPITAL' ||
               latestResStatus == 'RESCUE COMPLETE');
@@ -3342,7 +4399,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
             lifecycleStageName: 'Road Clearance & Traffic Restoration',
             title: 'ACCIDENT CLEARED – NORMAL TRAFFIC RESUMED',
             subtitle:
-                'Both Police Thana FIR & Rescue 1122 transport completed. Intersection reopened safely.',
+                'Both Police Station FIR & Rescue 1122 transport completed. Intersection reopened safely.',
             policeStatus: latestPolStatus,
             policeStageDetail: polDetail,
             rescueStatus: latestResStatus,
@@ -3417,12 +4474,20 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
           )
         : null;
 
+    final mergedV2vEvents = newV2vEvents.isNotEmpty
+        ? [...newV2vEvents.reversed, ...state.v2vEventLogs]
+        : state.v2vEventLogs;
+
     state = state.copyWith(
       vehicles: finalVehicles,
       smoothCameraFocus: nextSmoothCam,
       clearSmoothCamera: !state.followSelectedCar,
       activeLinks: activeLinks,
       v2vLogs: mergedLogs.length > 220 ? mergedLogs.sublist(0, 220) : mergedLogs,
+      v2vEventLogs: mergedV2vEvents.length > 120
+          ? mergedV2vEvents.sublist(0, 120)
+          : mergedV2vEvents,
+      preventedAccidentsCount: state.preventedAccidentsCount + preventedDelta,
       v2iSecurityAlerts:
           mergedV2i.length > 150 ? mergedV2i.sublist(0, 150) : mergedV2i,
       policeReports: updatedPoliceReports,
@@ -3466,18 +4531,28 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
     SimVehicle receiver,
     double distGeo,
     SimMapPreset map,
-    DateTime now,
-  ) {
+    DateTime now, {
+    bool isApproaching = false,
+    double? ttcSeconds,
+    double radiusMeters = 100.0,
+  }) {
     final (lat, lng) = map.metersToGps(sender.position);
     final area = map.nearestAreaName(sender.position);
     final heading = sender.headingDeg;
     final dir = sender.compassDir;
     final seq = _logSeq++;
+    final distTxt = '${distGeo.toStringAsFixed(1)}m';
+    final approachTxt = isApproaching
+        ? (ttcSeconds != null
+            ? 'Car ${sender.id} is coming closer ($distTxt, TTC ${ttcSeconds.toStringAsFixed(1)}s)'
+            : 'Car ${sender.id} is coming closer ($distTxt)')
+        : 'In ${radiusMeters.round()}m V2V range ($distTxt)';
 
     V2VDeliveryStatus status = V2VDeliveryStatus.accepted;
-    String reason = 'Verified BSM within 50m Haversine range';
+    String reason =
+        'Verified V2V BSM within ${radiusMeters.round()}m radius ($distTxt)';
     String payload =
-        'BSM [${sender.licensePlate}]: ${sender.currentSpeedKmh.toStringAsFixed(0)} km/h · Hdg ${heading.toStringAsFixed(0)}° $dir | GPS (${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)})';
+        '$approachTxt · ${sender.currentSpeedKmh.toStringAsFixed(0)} km/h $dir [${sender.licensePlate}]';
 
     if (sender.isAttacking || sender.role == 'rogue') {
       if (seq % 2 == 0) {
@@ -3521,6 +4596,10 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
   }
 
   void _checkOverlapsAndReport() {
+    // In Accident Prevention Mode, autonomous V2V braking & anti-overlap physics prevent collisions.
+    if (state.v2vPreventionMode) {
+      return;
+    }
     // Strictly enforce ONLY ONE accident in the Smart Traffic Management scenario!
     if (state.smartTrafficScenarioActive && state.accidentReports.isNotEmpty) {
       return;
@@ -3603,7 +4682,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
               Offset(113.5, 67.0),
             ];
             policeRouteLabels = const [
-              'Police Station (NW Thana)',
+              'Police Station (NW Station)',
               'North – South Road',
               'Central Signal Intersection',
             ];
@@ -4066,7 +5145,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
               stageNumber: 4,
               stageTitle: 'POLICE: Accident report successfully transmitted',
               detail:
-                  'REPORT RECEIVED at NW Police Thana · Violator ${responsible.id} [${responsible.licensePlate}] · POL-601 dispatched',
+                  'REPORT RECEIVED at NW Police Station · Violator ${responsible.id} [${responsible.licensePlate}] · POL-601 dispatched',
               tag: 'POLICE',
               elapsedSec: crashSec + 0.1,
               timestamp: now,
@@ -4118,7 +5197,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
             policeStageDetail:
                 'REPORT RECEIVED · Plate ${responsible.licensePlate} · POL-601 dispatched',
             policeSummary:
-                'Auto-report sent for Responsible Reg [${responsible.licensePlate}] (${responsible.id}) · Unit ${policeUnit.id} dispatched from NW Thana.',
+                'Auto-report sent for Responsible Reg [${responsible.licensePlate}] (${responsible.id}) · Unit ${policeUnit.id} dispatched from NW Station.',
             rescueAlertId: rescueAlertId,
             rescueStatus: 'SOS ALERT RECEIVED',
             rescueStageDetail:

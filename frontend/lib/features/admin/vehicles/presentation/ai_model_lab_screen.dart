@@ -31,6 +31,17 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
   Map<String, dynamic>? _modelInfo;
   bool _loadingModelInfo = true;
 
+  // Live Local VeReMi Dataset State (loaded directly from dataset/veremi_dataset.csv)
+  Map<String, dynamic>? _datasetSummary;
+  String? _datasetError;
+  List<Map<String, dynamic>> _datasetSamples = const [];
+  String _datasetLabelFilter = 'all'; // 'all' | 'malicious' | 'normal'
+  bool _loadingDataset = false;
+  bool _trainingDataset = false;
+  int? _activeDatasetRowIndex;
+  String? _activeDatasetGroundTruth;
+  Map<String, double>? _activeDatasetRowFeatures;
+
   // Inference Result State
   bool _isInferring = false;
   bool _hasInferred = false;
@@ -45,9 +56,10 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
   bool _isOod = false;
   List<String> _oodFeatures = const [];
   String _disclaimer = ExplanationModel.defaultDisclaimer;
-  double _trustPenalty = -30.0;
-  double _resultingTrust = 70.0;
-  String _trustStatus = 'Suspicious';
+  double? _trustBefore;
+  double _trustPenalty = 0.0;
+  double _resultingTrust = 100.0;
+  String _trustStatus = 'Trusted';
   Map<String, double> _shapAttributions = const {};
   Map<String, double> _limeAttributions = const {};
 
@@ -72,11 +84,100 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
         _predictionHistory = history;
       }
     });
+    _loadRealDataset();
+  }
+
+  Future<void> _loadRealDataset({String? labelFilter}) async {
+    final nextFilter = labelFilter ?? _datasetLabelFilter;
+    setState(() {
+      _loadingDataset = true;
+      _datasetLabelFilter = nextFilter;
+    });
+    final apiService = ref.read(vanetApiServiceProvider);
+    final summary = await apiService.getDatasetSummary(autoLoad: true);
+    final samplesResp = await apiService.getDatasetSamples(
+      limit: 10,
+      label: nextFilter,
+    );
+    if (!mounted) return;
+    final rawList = samplesResp['samples'];
+    setState(() {
+      _loadingDataset = false;
+      if (!summary.containsKey('error') && summary.isNotEmpty) {
+        _datasetSummary = summary;
+        _datasetError = null;
+      } else if (summary.containsKey('error')) {
+        _datasetError = summary['error']?.toString();
+      }
+      if (rawList is List) {
+        _datasetSamples = rawList
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      }
+    });
+  }
+
+  Future<void> _trainModelOnRealDataset() async {
+    setState(() => _trainingDataset = true);
+    final apiService = ref.read(vanetApiServiceProvider);
+    final res = await apiService.trainOnDataset();
+    if (!mounted) return;
+    setState(() => _trainingDataset = false);
+    if (res.containsKey('error')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppTheme.error,
+          content: Text('Dataset training failed: ${res['error']}'),
+        ),
+      );
+      return;
+    }
+    await _loadModelInfoAndHistory();
+    if (!mounted) return;
+    final acc = res['metrics']?['Accuracy']?.toString() ?? 'verified';
+    final auc = res['metrics']?['ROC-AUC']?.toString() ?? '';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: AppTheme.safe,
+        content: Text(
+          'Trained locally on VeReMi dataset! Accuracy: $acc${auc.isNotEmpty ? " · ROC-AUC: $auc" : ""}',
+        ),
+      ),
+    );
+  }
+
+  void _selectRealDatasetRow(Map<String, dynamic> row) {
+    final rawFeats = row['features'];
+    if (rawFeats is! Map) return;
+    final feats = rawFeats.map(
+      (k, v) => MapEntry(k.toString(), (v as num).toDouble()),
+    );
+    setState(() {
+      _activeDatasetRowIndex = (row['row_index'] as num?)?.toInt();
+      _activeDatasetGroundTruth = row['ground_truth']?.toString();
+      _activeDatasetRowFeatures = feats;
+      _targetVehicleId = row['vehicle_id']?.toString() ?? 'VEREMI-ROW';
+      _targetLicensePlate = 'VEREMI-${_activeDatasetRowIndex ?? 0}';
+      _deltaPosMagnitude =
+          (feats['delta_pos_magnitude'] ?? 0.0).clamp(0.0, 30.0).toDouble();
+      _posResidual =
+          (feats['pos_residual'] ?? 0.0).clamp(0.0, 25.0).toDouble();
+      _speedMag2 = (feats['speed_mag2'] ?? 0.0).clamp(0.0, 45.0).toDouble();
+      _deltaSpdMagnitude =
+          (feats['delta_spd_magnitude'] ?? 0.0).clamp(0.0, 25.0).toDouble();
+      _accelerationMag =
+          (feats['acceleration_magnitude'] ?? 0.0).clamp(0.0, 25.0).toDouble();
+    });
+    _runModelInference();
   }
 
   void _loadDatasetSample(String sampleName) {
     setState(() {
       _selectedDatasetSample = sampleName;
+      _activeDatasetRowIndex = null;
+      _activeDatasetGroundTruth = null;
+      _activeDatasetRowFeatures = null;
 
       if (sampleName == 'Normal Highway BSM (Compliant Moving Fleet)') {
         _deltaPosMagnitude = 14.8;
@@ -126,34 +227,37 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
   Future<void> _runModelInference() async {
     setState(() => _isInferring = true);
 
-    final bool isOodTest =
+    final bool isOodTest = _activeDatasetRowFeatures == null &&
         _selectedDatasetSample.contains('Out-of-Distribution');
     final double posResidualVal = isOodTest ? 250.0 : _posResidual;
     final double accelVal = isOodTest ? 95.0 : _accelerationMag;
 
-    final payloadFeatures = {
-      "pos_x1": 2328.19,
-      "pos_y1": 5564.23,
-      "spd_x1": 8.17,
-      "spd_y1": -2.05,
-      "pos_x2": 2328.19 + _deltaPosMagnitude,
-      "pos_y2": 5564.23,
-      "spd_x2": _speedMag2,
-      "spd_y2": -2.46,
-      "speed_mag1": 8.42,
-      "speed_mag2": _speedMag2,
-      "delta_t": 1.0,
-      "delta_pos_x": _deltaPosMagnitude,
-      "delta_pos_y": 0.0,
-      "delta_pos_magnitude": _deltaPosMagnitude,
-      "delta_spd_x": _deltaSpdMagnitude,
-      "delta_spd_y": -0.40,
-      "delta_spd_magnitude": _deltaSpdMagnitude,
-      "acceleration_magnitude": accelVal,
-      "heading_angle1": -0.24,
-      "heading_angle2": -0.23,
-      "pos_residual": posResidualVal,
-    };
+    final Map<String, dynamic> payloadFeatures =
+        _activeDatasetRowFeatures != null
+            ? Map<String, dynamic>.from(_activeDatasetRowFeatures!)
+            : {
+                "pos_x1": 2328.19,
+                "pos_y1": 5564.23,
+                "spd_x1": 8.17,
+                "spd_y1": -2.05,
+                "pos_x2": 2328.19 + _deltaPosMagnitude,
+                "pos_y2": 5564.23,
+                "spd_x2": _speedMag2,
+                "spd_y2": -2.46,
+                "speed_mag1": 8.42,
+                "speed_mag2": _speedMag2,
+                "delta_t": 1.0,
+                "delta_pos_x": _deltaPosMagnitude,
+                "delta_pos_y": 0.0,
+                "delta_pos_magnitude": _deltaPosMagnitude,
+                "delta_spd_x": _deltaSpdMagnitude,
+                "delta_spd_y": -0.40,
+                "delta_spd_magnitude": _deltaSpdMagnitude,
+                "acceleration_magnitude": accelVal,
+                "heading_angle1": -0.24,
+                "heading_angle2": -0.23,
+                "pos_residual": posResidualVal,
+              };
 
     try {
       final apiService = ref.read(vanetApiServiceProvider);
@@ -174,8 +278,15 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
         final double conf = (liveResult['confidence'] as num?)?.toDouble() ?? 0.0;
         final String attack =
             liveResult['attack_type']?.toString() ?? 'None';
+        final double? trustBefore =
+            (liveResult['trust_score_before'] as num?)?.toDouble();
         final double trust =
             (liveResult['trust_score'] as num?)?.toDouble() ?? 70.0;
+        final double trustDelta =
+            (liveResult['trust_delta'] as num?)?.toDouble() ??
+                (trustBefore != null
+                    ? double.parse((trust - trustBefore).toStringAsFixed(2))
+                    : 0.0);
         final String status =
             liveResult['trust_status']?.toString() ?? 'Trusted';
         final String reason = liveResult['explanation']?.toString() ??
@@ -235,9 +346,8 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
             _isOod = ood;
             _oodFeatures = oodFeats;
             _disclaimer = disc;
-            _trustPenalty = rClass == 'Malicious'
-                ? -30.0
-                : (rClass == 'Suspicious' ? -15.0 : 2.0);
+            _trustBefore = trustBefore;
+            _trustPenalty = trustDelta;
             _resultingTrust = trust;
             _trustStatus = status;
             _shapAttributions = shap;
@@ -382,8 +492,11 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
           'Vehicle $_targetVehicleId (Plate $_targetLicensePlate) telemetry aligns with physical dead-reckoning kinematics.';
     }
 
+    final double surrogateBefore = _hasInferred ? _resultingTrust : 85.0;
     final double calculatedTrust =
-        rClass == 'Malicious' ? 68.0 : (rClass == 'Suspicious' ? 76.0 : 88.0);
+        (surrogateBefore + penalty).clamp(0.0, 100.0);
+    final double actualSurrogateDelta =
+        double.parse((calculatedTrust - surrogateBefore).toStringAsFixed(1));
     final String status = calculatedTrust >= 80.0
         ? 'Trusted'
         : (calculatedTrust >= 40.0 ? 'Suspicious' : 'Untrusted');
@@ -403,7 +516,8 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
         _isOod = ood;
         _oodFeatures = oodFeats;
         _disclaimer = ExplanationModel.defaultDisclaimer;
-        _trustPenalty = penalty;
+        _trustBefore = surrogateBefore;
+        _trustPenalty = actualSurrogateDelta;
         _resultingTrust = calculatedTrust;
         _trustStatus = status;
         _shapAttributions = shap;
@@ -494,6 +608,11 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
               children: [
                 // 1. RUNTIME MODEL INSPECTION CARD (NO FABRICATED METRICS)
                 _buildModelInspectionCard(),
+
+                const SizedBox(height: 16),
+
+                // 1b. DIRECT LOCAL VEREMI DATASET LOADER & TRAINER (NO COLAB NEEDED)
+                _buildLocalDatasetCard(),
 
                 const SizedBox(height: 16),
 
@@ -676,10 +795,18 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
             Wrap(
               spacing: 14,
               runSpacing: 8,
-              children: verifiedMetrics.entries.take(5).map((e) {
+              children: const [
+                'Accuracy',
+                'Precision',
+                'Recall',
+                'F1-Score',
+                'ROC-AUC',
+              ]
+                  .where((k) => verifiedMetrics.containsKey(k))
+                  .map((k) {
                 return _metricPill(
-                  e.key,
-                  e.value.toString(),
+                  k,
+                  verifiedMetrics[k].toString(),
                   const Color(0xFF34D399),
                 );
               }).toList(),
@@ -730,6 +857,234 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
                 color: Colors.white70,
                 fontWeight: FontWeight.w500)),
       ],
+    );
+  }
+
+  Widget _buildLocalDatasetCard() {
+    final bool loaded = _datasetSummary?['loaded'] == true;
+    final int totalRows =
+        (_datasetSummary?['total_rows'] as num?)?.toInt() ?? 0;
+    final int normalRows =
+        (_datasetSummary?['normal_rows'] as num?)?.toInt() ?? 0;
+    final int maliciousRows =
+        (_datasetSummary?['malicious_rows'] as num?)?.toInt() ?? 0;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.storage_rounded,
+                  size: 18, color: AppTheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Actual VeReMi Dataset (Local Backend)',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.outfit(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: (loaded ? AppTheme.safe : AppTheme.warning)
+                      .withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  loaded ? '$totalRows rows' : 'Not loaded',
+                  style: GoogleFonts.outfit(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: loaded ? AppTheme.safe : AppTheme.warning,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Builder(builder: (context) {
+            final rawSources = (_datasetSummary?['raw_source_files'] is List)
+                ? (_datasetSummary!['raw_source_files'] as List)
+                    .map((e) => e.toString())
+                    .toList()
+                : const <String>[];
+            final rawNote = rawSources.isNotEmpty
+                ? ' Raw source: dataset/${rawSources.join(", dataset/")}.'
+                : '';
+            return Text(
+              loaded
+                  ? 'Engineered cache: dataset/veremi_dataset.csv ($normalRows Normal · $maliciousRows Malicious · 21 VeReMi features).$rawNote'
+                  : (_datasetError != null
+                      ? 'Backend notice: $_datasetError'
+                      : 'Start FastAPI backend and tap below to engineer your raw CSV in dataset/ into dataset/veremi_dataset.csv.$rawNote'),
+              style: GoogleFonts.outfit(
+                fontSize: 11.5,
+                color: (!loaded && _datasetError != null)
+                    ? AppTheme.error
+                    : AppTheme.textSecondary,
+                height: 1.35,
+              ),
+            );
+          }),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ElevatedButton.icon(
+                onPressed: _trainingDataset ? null : _trainModelOnRealDataset,
+                icon: _trainingDataset
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: Colors.white),
+                      )
+                    : const Icon(Icons.model_training_rounded, size: 16),
+                label: Text(_trainingDataset
+                    ? 'Training on VeReMi...'
+                    : 'Load Dataset & Train Locally'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primary,
+                  foregroundColor: Colors.white,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  textStyle: GoogleFonts.outfit(
+                      fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: _loadingDataset ? null : () => _loadRealDataset(),
+                icon: const Icon(Icons.refresh_rounded, size: 15),
+                label: Text(_loadingDataset ? 'Loading...' : 'Refresh Rows'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppTheme.textPrimary,
+                  side: const BorderSide(color: AppTheme.border),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  textStyle: GoogleFonts.outfit(
+                      fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+          if (_datasetSamples.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: const [
+                ('all', 'All Rows'),
+                ('malicious', 'Malicious'),
+                ('normal', 'Normal'),
+              ].map((item) {
+                final on = _datasetLabelFilter == item.$1;
+                return ChoiceChip(
+                  label: Text(item.$2,
+                      style: GoogleFonts.outfit(
+                          fontSize: 11, fontWeight: FontWeight.w600)),
+                  selected: on,
+                  onSelected: (_) => _loadRealDataset(labelFilter: item.$1),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _activeDatasetRowIndex != null
+                  ? 'Active Dataset Row: #$_activeDatasetRowIndex (Ground Truth: $_activeDatasetGroundTruth) — tap any row to test live:'
+                  : 'Tap any actual VeReMi dataset row to run live XGBoost + TreeSHAP/LIME:',
+              style: GoogleFonts.outfit(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            SizedBox(
+              height: 150,
+              child: ListView.separated(
+                itemCount: _datasetSamples.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 6),
+                itemBuilder: (context, idx) {
+                  final row = _datasetSamples[idx];
+                  final rIdx = (row['row_index'] as num?)?.toInt() ?? idx;
+                  final gt = row['ground_truth']?.toString() ?? 'Normal';
+                  final isMal = gt == 'Malicious';
+                  final isSel = _activeDatasetRowIndex == rIdx;
+                  return InkWell(
+                    onTap: () => _selectRealDatasetRow(row),
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: isSel
+                            ? AppTheme.primary.withOpacity(0.08)
+                            : AppTheme.background,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: isSel ? AppTheme.primary : AppTheme.border,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: (isMal ? AppTheme.error : AppTheme.safe)
+                                  .withOpacity(0.14),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              isMal ? 'ATTACK' : 'NORMAL',
+                              style: GoogleFonts.outfit(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                color: isMal ? AppTheme.error : AppTheme.safe,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Row #$rIdx · ${row['summary'] ?? ''}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.outfit(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w500,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          const Icon(Icons.play_circle_outline_rounded,
+                              size: 16, color: AppTheme.primary),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -858,7 +1213,12 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
             min: 0.0,
             max: 30.0,
             value: _deltaPosMagnitude,
-            onChanged: (v) => setState(() => _deltaPosMagnitude = v),
+            onChanged: (v) => setState(() {
+              _deltaPosMagnitude = v;
+              if (_activeDatasetRowFeatures != null) {
+                _activeDatasetRowFeatures!['delta_pos_magnitude'] = v;
+              }
+            }),
           ),
           _sliderRow(
             label: 'Dead-Reckoning Residual (pos_residual)',
@@ -866,7 +1226,12 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
             min: 0.0,
             max: 25.0,
             value: _posResidual,
-            onChanged: (v) => setState(() => _posResidual = v),
+            onChanged: (v) => setState(() {
+              _posResidual = v;
+              if (_activeDatasetRowFeatures != null) {
+                _activeDatasetRowFeatures!['pos_residual'] = v;
+              }
+            }),
           ),
           _sliderRow(
             label: 'Reported Speed Magnitude (speed_mag2)',
@@ -875,7 +1240,12 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
             min: 0.0,
             max: 45.0,
             value: _speedMag2,
-            onChanged: (v) => setState(() => _speedMag2 = v),
+            onChanged: (v) => setState(() {
+              _speedMag2 = v;
+              if (_activeDatasetRowFeatures != null) {
+                _activeDatasetRowFeatures!['speed_mag2'] = v;
+              }
+            }),
           ),
           _sliderRow(
             label: 'Velocity Delta (delta_spd_magnitude)',
@@ -883,7 +1253,12 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
             min: 0.0,
             max: 25.0,
             value: _deltaSpdMagnitude,
-            onChanged: (v) => setState(() => _deltaSpdMagnitude = v),
+            onChanged: (v) => setState(() {
+              _deltaSpdMagnitude = v;
+              if (_activeDatasetRowFeatures != null) {
+                _activeDatasetRowFeatures!['delta_spd_magnitude'] = v;
+              }
+            }),
           ),
           _sliderRow(
             label: 'Acceleration (acceleration_magnitude)',
@@ -891,7 +1266,12 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
             min: 0.0,
             max: 25.0,
             value: _accelerationMag,
-            onChanged: (v) => setState(() => _accelerationMag = v),
+            onChanged: (v) => setState(() {
+              _accelerationMag = v;
+              if (_activeDatasetRowFeatures != null) {
+                _activeDatasetRowFeatures!['acceleration_magnitude'] = v;
+              }
+            }),
           ),
         ],
       ),
@@ -973,12 +1353,16 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
                 children: [
                   Icon(statusIcon, color: cardColor, size: 22),
                   const SizedBox(width: 8),
-                  Text(
-                    '$_riskClass ($_prediction)',
-                    style: GoogleFonts.outfit(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.bold,
-                        color: cardColor),
+                  Flexible(
+                    child: Text(
+                      '$_riskClass ($_prediction)',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.outfit(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.bold,
+                          color: cardColor),
+                    ),
                   ),
                 ],
               ),
@@ -1086,12 +1470,30 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
           const SizedBox(height: 12),
 
           // Dynamic Trust Breakdown
-          Text(
-            'Dynamic Trust Engine Update (0.4D + 0.3H + 0.2C + 0.1X)',
-            style: GoogleFonts.outfit(
-                fontSize: 12.5,
-                fontWeight: FontWeight.bold,
-                color: AppTheme.textPrimary),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Dynamic Trust Engine Update (0.4D + 0.3H + 0.2C + 0.1X)',
+                  style: GoogleFonts.outfit(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.textPrimary),
+                ),
+              ),
+              Text(
+                _isLiveBackendResult
+                    ? 'Exact Backend ΔTrust'
+                    : 'Surrogate ΔTrust',
+                style: GoogleFonts.outfit(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                  color: _isLiveBackendResult
+                      ? AppTheme.safe
+                      : AppTheme.warning,
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 6),
           Container(
@@ -1105,11 +1507,20 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
               physics: const BouncingScrollPhysics(),
               child: Row(
                 children: [
+                  if (_trustBefore != null) ...[
+                    _trustFormulaCol(
+                      'BEFORE',
+                      '${_trustBefore!.toStringAsFixed(1)}%',
+                      color: AppTheme.textSecondary,
+                    ),
+                    const SizedBox(width: 20),
+                  ],
                   _trustFormulaCol(
-                      'PENALTY', '${_trustPenalty >= 0 ? "+" : ""}${_trustPenalty.toInt()}%',
+                      'ΔTRUST',
+                      '${_trustPenalty >= 0 ? "+" : ""}${_trustPenalty.toStringAsFixed(1)}%',
                       color: _trustPenalty < 0 ? AppTheme.error : AppTheme.safe),
                   const SizedBox(width: 20),
-                  _trustFormulaCol('COMPOSITE TRUST',
+                  _trustFormulaCol('AFTER',
                       '${_resultingTrust.toStringAsFixed(1)}%',
                       color: cardColor),
                   const SizedBox(width: 20),

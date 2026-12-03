@@ -143,6 +143,73 @@ class VanetApiService {
     }
   }
 
+  /// 3b-i. Load Actual Local VeReMi Dataset Summary (auto-downloads into backend/data/veremi_dataset.csv)
+  Future<Map<String, dynamic>> getDatasetSummary({bool autoLoad = true}) async {
+    try {
+      final response = await client
+          .get(Uri.parse(
+              '$baseUrl${ApiEndpoints.datasetSummary}?auto_load=$autoLoad'))
+          .timeout(const Duration(seconds: 90));
+
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      return {'error': 'Status ${response.statusCode}: ${response.body}'};
+    } catch (e) {
+      debugPrint('VanetApiService.getDatasetSummary error: $e');
+      return {'error': e.toString()};
+    }
+  }
+
+  /// 3b-ii. Fetch Actual Rows from `backend/data/veremi_dataset.csv` for Live Inference
+  Future<Map<String, dynamic>> getDatasetSamples({
+    int limit = 12,
+    String label = 'all',
+    int offset = 0,
+  }) async {
+    try {
+      final response = await client
+          .get(Uri.parse(
+              '$baseUrl${ApiEndpoints.datasetSamples}?limit=$limit&label=${Uri.encodeQueryComponent(label)}&offset=$offset'))
+          .timeout(const Duration(seconds: 25));
+
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      return {'error': 'Status ${response.statusCode}: ${response.body}'};
+    } catch (e) {
+      debugPrint('VanetApiService.getDatasetSamples error: $e');
+      return {'error': e.toString()};
+    }
+  }
+
+  /// 3b-iii. Train & Evaluate XGBoost Directly Inside Backend on Actual VeReMi Dataset (100k+ rows!)
+  Future<Map<String, dynamic>> trainOnDataset({
+    bool forceDownload = false,
+    int maxRows = 100000,
+  }) async {
+    try {
+      final response = await client
+          .post(
+            Uri.parse('$baseUrl${ApiEndpoints.datasetTrain}'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'force_download': forceDownload,
+              'max_rows': maxRows,
+            }),
+          )
+          .timeout(const Duration(seconds: 120));
+
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      return {'error': 'Status ${response.statusCode}: ${response.body}'};
+    } catch (e) {
+      debugPrint('VanetApiService.trainOnDataset error: $e');
+      return {'error': e.toString()};
+    }
+  }
+
   /// 3c. Fetch Historical ML Predictions (optionally filtered by vehicleId)
   Future<List<Map<String, dynamic>>> getPredictionHistory({
     String? vehicleId,

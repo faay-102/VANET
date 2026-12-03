@@ -59,6 +59,8 @@ app.*.map.json
 *.tgz
 *.tar.gz
 *.zip
+dataset/*.csv
+dataset/**/*.csv
 
 # IDE / OS / Editors
 .idea/
@@ -74,4 +76,3 @@ Thumbs.db
 backend/trust_history/SMOKE_*
 backend/trust_history/TEST_*
 backend/models/*backup*
-/VANET_Misbehavior_Detection_Colab.ipynb

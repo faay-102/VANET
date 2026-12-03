@@ -527,7 +527,7 @@ class SimMapPreset {
             ),
           ],
           landmarks: [
-            // Diagonally Opposite Corner 1 (NW): Police Station (Thana)
+            // Diagonally Opposite Corner 1 (NW): Police Station
             SimLandmark(
               id: 'LM_ST_POLICE',
               name: 'Police Station',
@@ -566,6 +566,119 @@ class SimMapPreset {
               boundsMeters: Rect.fromLTWH(144, 106, 54, 28),
               isSimulated: true,
               geoSource: 'Smart Traffic Arena',
+            ),
+          ],
+          rsuPositions: [
+            Offset(98, 63),
+            Offset(142, 63),
+            Offset(98, 107),
+            Offset(142, 107),
+          ],
+          policeHqPosition: Offset(69, 50),
+          vehicleLoops: _smartTrafficLoops,
+        ),
+
+        // 1b. ACCIDENT PREVENTION MODE: 4-Way Unsignalized Chowk + North/South/East/West Alternative Routes (240m × 170m)
+        const SimMapPreset(
+          id: 'four_way_v2v_chowk',
+          name: '4-Way Chowk & Alternative Routes',
+          citySubtitle:
+              'Same-Lane V2V Communication · 4-Way Collision Prevention · Dynamic Route Planning',
+          coordinateNote:
+              '4-Way Unsignalized Chowk + Outer Alternative Bypass Ring (240m × 170m)',
+          worldWidthMeters: 240.0,
+          worldHeightMeters: 170.0,
+          originLat: 30.6710,
+          originLng: 73.1080,
+          v2vRangeMeters: 50.0,
+          roads: [
+            SimRoadSegment(
+              id: 'R_CHOWK_NS',
+              name: 'North – South Road',
+              start: Offset(120, 4),
+              end: Offset(120, 166),
+              widthMeters: 26.0,
+            ),
+            SimRoadSegment(
+              id: 'R_CHOWK_EW',
+              name: 'East – West Road',
+              start: Offset(4, 85),
+              end: Offset(236, 85),
+              widthMeters: 26.0,
+            ),
+            SimRoadSegment(
+              id: 'R_ALT_NORTH',
+              name: 'North Alternative Route',
+              start: Offset(26, 22),
+              end: Offset(214, 22),
+              widthMeters: 15.0,
+            ),
+            SimRoadSegment(
+              id: 'R_ALT_SOUTH',
+              name: 'South Alternative Route',
+              start: Offset(26, 148),
+              end: Offset(214, 148),
+              widthMeters: 15.0,
+            ),
+            SimRoadSegment(
+              id: 'R_ALT_WEST',
+              name: 'West Alternative Route',
+              start: Offset(26, 22),
+              end: Offset(26, 148),
+              widthMeters: 15.0,
+            ),
+            SimRoadSegment(
+              id: 'R_ALT_EAST',
+              name: 'East Alternative Route',
+              start: Offset(214, 22),
+              end: Offset(214, 148),
+              widthMeters: 15.0,
+            ),
+          ],
+          intersections: [
+            SimIntersection(
+              id: 'CHOWK-4WAY',
+              name: '4-Way Central Chowk',
+              center: Offset(120, 85),
+              hasRoundabout: false,
+            ),
+          ],
+          landmarks: [
+            SimLandmark(
+              id: 'LM_4W_POLICE',
+              name: 'Police Station',
+              subtitle: 'Patrol POL-601',
+              kind: 'police_hq',
+              boundsMeters: Rect.fromLTWH(42, 36, 54, 28),
+              isSimulated: true,
+              geoSource: '4-Way Chowk Arena',
+            ),
+            SimLandmark(
+              id: 'LM_4W_HUB',
+              name: 'V2V Route Hub',
+              subtitle: 'Dynamic Rerouting',
+              kind: 'building',
+              boundsMeters: Rect.fromLTWH(144, 36, 54, 28),
+              isSimulated: true,
+              geoSource: '4-Way Chowk Arena',
+            ),
+            SimLandmark(
+              id: 'LM_4W_ALT',
+              name: 'Alt Route Zone',
+              subtitle: 'Bypass Advisory',
+              kind: 'building',
+              boundsMeters: Rect.fromLTWH(42, 106, 54, 28),
+              isSimulated: true,
+              geoSource: '4-Way Chowk Arena',
+            ),
+            SimLandmark(
+              id: 'LM_4W_RESCUE',
+              name: 'Rescue 1122',
+              subtitle: 'Emergency Standby',
+              kind: 'hospital',
+              boundsMeters: Rect.fromLTWH(144, 106, 54, 28),
+              isSimulated: true,
+              geoSource: '4-Way Chowk Arena',
             ),
           ],
           rsuPositions: [
@@ -815,7 +928,7 @@ class V2VMessageLog {
   });
 }
 
-/// Active V2V link drawn live on the map between two vehicles within 50m geodesic range.
+/// Active V2V link drawn live on the map between two vehicles within configurable V2V range.
 class ActiveV2VLink {
   final String fromId;
   final String toId;
@@ -825,6 +938,9 @@ class ActiveV2VLink {
   final bool isAlert;
   final bool accepted;
   final String messageType;
+  final SafetyRiskStatus riskLevel; // safe | caution (LOW) | warning (MEDIUM) | critical (HIGH)
+  final bool isApproaching;
+  final double? ttcSeconds;
 
   const ActiveV2VLink({
     required this.fromId,
@@ -835,6 +951,9 @@ class ActiveV2VLink {
     this.isAlert = false,
     this.accepted = true,
     this.messageType = 'BSM_TELEMETRY',
+    this.riskLevel = SafetyRiskStatus.safe,
+    this.isApproaching = false,
+    this.ttcSeconds,
   });
 }
 
@@ -1340,11 +1459,11 @@ extension SafetyRiskStatusX on SafetyRiskStatus {
       case SafetyRiskStatus.safe:
         return 'SAFE';
       case SafetyRiskStatus.caution:
-        return 'CAUTION';
+        return 'LOW RISK';
       case SafetyRiskStatus.warning:
-        return 'WARNING';
+        return 'MEDIUM RISK';
       case SafetyRiskStatus.critical:
-        return 'CRITICAL';
+        return 'HIGH RISK';
     }
   }
 }
@@ -1425,6 +1544,7 @@ class SimVehicle {
   final String? lastPredictionId;
   final List<V2VMessageLog> sentMessages; // Outgoing BSMs transmitted by this vehicle
   final List<V2VMessageLog> receivedMessages; // Incoming BSMs & Alerts received by this vehicle
+  final List<String> connectedPeerIds; // Live Ad-Hoc V2V peer IDs currently inside communication radius
   final List<AutonomousActionLog> actionHistory; // Autonomous safety decision history
   final List<Offset> trailPoints; // Recent metric positions for cinematic motion trails
 
@@ -1481,6 +1601,7 @@ class SimVehicle {
     this.lastPredictionId,
     this.sentMessages = const [],
     this.receivedMessages = const [],
+    this.connectedPeerIds = const [],
     this.actionHistory = const [],
     this.trailPoints = const [],
   }) : targetSpeedKmh = targetSpeedKmh ?? targetCruiseSpeedKmh;
@@ -1550,6 +1671,7 @@ class SimVehicle {
     String? lastPredictionId,
     List<V2VMessageLog>? sentMessages,
     List<V2VMessageLog>? receivedMessages,
+    List<String>? connectedPeerIds,
     List<AutonomousActionLog>? actionHistory,
     List<Offset>? trailPoints,
   }) {
@@ -1614,6 +1736,7 @@ class SimVehicle {
       lastPredictionId: lastPredictionId ?? this.lastPredictionId,
       sentMessages: sentMessages ?? this.sentMessages,
       receivedMessages: receivedMessages ?? this.receivedMessages,
+      connectedPeerIds: connectedPeerIds ?? this.connectedPeerIds,
       actionHistory: actionHistory ?? this.actionHistory,
       trailPoints: trailPoints ?? this.trailPoints,
     );

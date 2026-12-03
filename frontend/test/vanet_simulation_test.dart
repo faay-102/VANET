@@ -393,4 +393,107 @@ void main() {
       expect(cleared.blockageRemainingSeconds, 0);
     });
   });
+
+  group('Dynamic V2V Ad-Hoc Communication & Autonomous Accident Prevention', () {
+    test('Detects cross-direction approaching VEH-101 (N->S) & VEH-102 (E->W) across LOW/MEDIUM/HIGH risk', () {
+      // HIGH RISK: converging at (113.5, 78.5) in ~1.2s
+      final v1High = makeCar(
+        id: 'VEH-101',
+        pos: const Offset(113.5, 60.0),
+        headingRad: math.pi / 2,
+        speedKmh: 54.0,
+      );
+      final v2High = makeCar(
+        id: 'VEH-102',
+        pos: const Offset(132.0, 78.5),
+        headingRad: math.pi,
+        speedKmh: 54.0,
+      );
+      final high = AutonomousSafetyController.analyzePairApproach(v1High, v2High);
+      expect(high.isApproaching, isTrue);
+      expect(high.riskLevel, SafetyRiskStatus.critical);
+      expect(high.riskLevel.label, 'HIGH RISK');
+      expect(high.ttcSeconds, isNotNull);
+
+      // MEDIUM RISK: converging at ~3.0s
+      final v1Med = makeCar(
+        id: 'VEH-101',
+        pos: const Offset(113.5, 42.0),
+        headingRad: math.pi / 2,
+        speedKmh: 54.0,
+      );
+      final v2Med = makeCar(
+        id: 'VEH-102',
+        pos: const Offset(150.0, 78.5),
+        headingRad: math.pi,
+        speedKmh: 54.0,
+      );
+      final med = AutonomousSafetyController.analyzePairApproach(v1Med, v2Med);
+      expect(med.isApproaching, isTrue);
+      expect(med.riskLevel, SafetyRiskStatus.warning);
+      expect(med.riskLevel.label, 'MEDIUM RISK');
+
+      // MOVING AWAY: zero false-positive risk!
+      final v1Away = makeCar(
+        id: 'VEH-101',
+        pos: const Offset(113.5, 110.0),
+        headingRad: math.pi / 2,
+        speedKmh: 54.0,
+      );
+      final v2Away = makeCar(
+        id: 'VEH-102',
+        pos: const Offset(80.0, 78.5),
+        headingRad: math.pi,
+        speedKmh: 54.0,
+      );
+      final away = AutonomousSafetyController.analyzePairApproach(v1Away, v2Away);
+      expect(away.isApproaching, isFalse);
+      expect(away.riskLevel, SafetyRiskStatus.safe);
+    });
+
+    test('Autonomous emergency braking triggers on yielding cross-direction car without signals', () {
+      final v101 = makeCar(
+        id: 'VEH-101',
+        pos: const Offset(113.5, 66.0),
+        headingRad: math.pi / 2,
+        speedKmh: 52.0,
+      );
+      final v102 = makeCar(
+        id: 'VEH-102',
+        pos: const Offset(136.0, 78.5),
+        headingRad: math.pi,
+        speedKmh: 54.0,
+      );
+      final res102 = AutonomousSafetyController.evaluate(
+        ego: v102,
+        allVehicles: [v101, v102],
+        map: sahiwalMap,
+        nsSignalGreen: true,
+        ignoreTrafficSignals: true,
+      );
+      expect(res102.decision, SafetyDecision.stop);
+      expect(res102.riskStatus, SafetyRiskStatus.critical);
+      expect(res102.targetSpeedKmh, 0.0);
+    });
+
+    test('ActiveV2VLink and SimVehicle track connected peers and dynamic risk metadata', () {
+      final link = ActiveV2VLink(
+        fromId: 'VEH-101',
+        toId: 'VEH-102',
+        fromPos: const Offset(113.5, 50),
+        toPos: const Offset(145, 78.5),
+        distanceMeters: 42.5,
+        isAlert: true,
+        riskLevel: SafetyRiskStatus.warning,
+        isApproaching: true,
+        ttcSeconds: 2.9,
+      );
+      expect(link.riskLevel, SafetyRiskStatus.warning);
+      expect(link.isApproaching, isTrue);
+
+      final car = makeCar(id: 'VEH-101', pos: const Offset(113.5, 50))
+          .copyWith(connectedPeerIds: const ['VEH-102', 'VEH-201']);
+      expect(car.connectedPeerIds, containsAll(['VEH-102', 'VEH-201']));
+    });
+  });
 }

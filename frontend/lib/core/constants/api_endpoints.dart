@@ -17,6 +17,9 @@ class ApiEndpoints {
   static const String checkTelemetry = "/prediction/analyze";
   static const String modelInfo = "/prediction/model-info";
   static const String predictionHistory = "/prediction/history";
+  static const String datasetSummary = "/prediction/dataset/summary";
+  static const String datasetSamples = "/prediction/dataset/samples";
+  static const String datasetTrain = "/prediction/dataset/train";
   static const String getExplanation = "/xai/explanation"; // Append: /{id}
   static const String xaiHistory = "/xai/history";
 

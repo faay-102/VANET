@@ -93,26 +93,55 @@ def main():
     except Exception as e:
         print(f"[WARN] TreeSHAP check failed: {e}")
 
-    # Optional real held-out evaluation if dataset CSV is provided
+    # Optional real held-out evaluation if dataset CSV/ZIP is provided (supports raw Kaggle/Zenodo/GitHub CSVs!)
     if args.dataset and os.path.exists(args.dataset):
-        from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, roc_auc_score
+        from sklearn.metrics import (
+            accuracy_score,
+            confusion_matrix,
+            f1_score,
+            precision_score,
+            recall_score,
+            roc_auc_score,
+        )
+        from datetime import datetime, timezone
+        from pathlib import Path
         from sklearn.model_selection import train_test_split
+        from app.services.ml.dataset_pipeline import (
+            DATASET_CSV_PATH,
+            _discover_raw_dataset_sources,
+            load_veremi_dataset,
+        )
 
-        df_all = pd.read_csv(args.dataset)
+        src_arg = Path(args.dataset)
+        if src_arg.resolve() == DATASET_CSV_PATH.resolve():
+            df_all = load_veremi_dataset()
+        else:
+            df_all = load_veremi_dataset(source_path=args.dataset)
         X = df_all[FEATURE_COLUMNS]
         y = df_all["is_malicious"]
-        _, X_test, _, y_test = train_test_split(X, y, test_size=0.20, random_state=42, stratify=y)
+        strat = y if (y.nunique() >= 2 and int(y.value_counts().min()) >= 2) else None
+        X_train, X_test, _, y_test = train_test_split(
+            X, y, test_size=0.20, random_state=42, stratify=strat
+        )
         X_test_scaled = scaler.transform(X_test)
         preds = model.predict(X_test_scaled)
         probs = model.predict_proba(X_test_scaled)[:, 1]
+        tn, fp, fn, tp = confusion_matrix(y_test, preds, labels=[0, 1]).ravel()
 
         metrics = {
             "Accuracy": f"{accuracy_score(y_test, preds) * 100:.2f}%",
-            "Precision": f"{precision_score(y_test, preds) * 100:.2f}%",
-            "Recall": f"{recall_score(y_test, preds) * 100:.2f}%",
-            "F1-Score": f"{f1_score(y_test, preds) * 100:.2f}%",
-            "ROC-AUC": f"{roc_auc_score(y_test, probs):.4f}",
+            "Precision": f"{precision_score(y_test, preds, zero_division=0) * 100:.2f}%",
+            "Recall": f"{recall_score(y_test, preds, zero_division=0) * 100:.2f}%",
+            "F1-Score": f"{f1_score(y_test, preds, zero_division=0) * 100:.2f}%",
+            "ROC-AUC": f"{roc_auc_score(y_test, probs):.4f}" if y_test.nunique() >= 2 else "0.0000",
+            "train_samples": int(len(X_train)),
             "test_samples": int(len(y_test)),
+            "total_dataset_rows": int(len(df_all)),
+            "confusion_matrix": {"tn": int(tn), "fp": int(fp), "fn": int(fn), "tp": int(tp)},
+            "dataset_source": str(args.dataset),
+            "engineered_dataset_path": str(DATASET_CSV_PATH),
+            "raw_source_files": [p.name for p in _discover_raw_dataset_sources()],
+            "evaluated_at_utc": datetime.now(timezone.utc).isoformat(),
         }
         with open(EVAL_METRICS_PATH, "w", encoding="utf-8") as f:
             json.dump(metrics, f, indent=2)

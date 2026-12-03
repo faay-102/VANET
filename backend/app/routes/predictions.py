@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import uuid
 import joblib
@@ -9,6 +10,14 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 from typing import Dict, Any, List, Optional
 from app.services.xai.config import MODEL_PATH, BACKEND_DIR
+from app.services.ml.dataset_pipeline import (
+    DATASET_CSV_PATH,
+    FEATURE_COLUMNS,
+    check_metrics_freshness,
+    get_dataset_samples,
+    get_dataset_summary,
+    train_and_evaluate_local,
+)
 from app.database.store import ALERTS, MESSAGES, PREDICTIONS, TRUST_SCORES, VEHICLES
 from app.services.event_listener import VANETEventListener
 from app.services.trust_engine import TrustEngine
@@ -19,19 +28,6 @@ router = APIRouter()
 
 SCALER_PATH = BACKEND_DIR / "models" / "scaler.pkl"
 EVAL_METRICS_PATH = BACKEND_DIR / "models" / "evaluation_metrics.json"
-
-# Exact 21 Kinematic Features matching Colab VeReMi Attack 16 training order
-FEATURE_COLUMNS = [
-    "pos_x1", "pos_y1", "spd_x1", "spd_y1",
-    "pos_x2", "pos_y2", "spd_x2", "spd_y2",
-    "speed_mag1", "speed_mag2",
-    "delta_t",
-    "delta_pos_x", "delta_pos_y", "delta_pos_magnitude",
-    "delta_spd_x", "delta_spd_y", "delta_spd_magnitude",
-    "acceleration_magnitude",
-    "heading_angle1", "heading_angle2",
-    "pos_residual",
-]
 
 
 class PredictionRequestSchema(BaseModel):
@@ -56,7 +52,9 @@ class PredictionResponseSchema(BaseModel):
     timestamp: str
     explanation: Optional[str] = None
     disclaimer: str = XAI_DISCLAIMER
+    trust_score_before: Optional[float] = None
     trust_score: Optional[float] = None
+    trust_delta: Optional[float] = None
     trust_status: Optional[str] = None
     is_ood: bool = False
     ood_features: List[str] = Field(default_factory=list)
@@ -104,10 +102,80 @@ def get_artifacts():
     return model_cache, scaler_cache, tree_explainer_cache
 
 
+def reload_artifacts():
+    """Clears cached model/scaler/TreeSHAP handles so freshly trained artifacts reload immediately."""
+    global model_cache, scaler_cache, tree_explainer_cache
+    model_cache = None
+    scaler_cache = None
+    tree_explainer_cache = None
+    return get_artifacts()
+
+
 def get_model():
     """Convenience alias for legacy callers."""
     model, _, _ = get_artifacts()
     return model
+
+
+class DatasetTrainRequest(BaseModel):
+    force_download: bool = False
+    max_rows: int = Field(default=100000, ge=0, le=5000000)
+
+
+@router.get("/dataset/summary")
+def dataset_summary(auto_load: bool = True) -> Dict[str, Any]:
+    """
+    Loads the actual VeReMi Attack 16 dataset directly into `dataset/veremi_dataset.csv`
+    (streaming from the official mirror on first call if absent) and returns dataset stats.
+    """
+    try:
+        return get_dataset_summary(auto_load=auto_load)
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed loading VeReMi dataset: {str(e)}",
+        )
+
+
+@router.get("/dataset/samples")
+def dataset_samples(
+    limit: int = 20,
+    label: str = "all",
+    offset: int = 0,
+) -> Dict[str, Any]:
+    """
+    Returns actual vehicle telemetry rows (21 kinematic features + ground truth) from
+    `dataset/veremi_dataset.csv` for live XGBoost + TreeSHAP/LIME testing in the app.
+    """
+    try:
+        return get_dataset_samples(limit=limit, label_filter=label, offset=offset)
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed reading VeReMi dataset samples: {str(e)}",
+        )
+
+
+@router.post("/dataset/train")
+def train_on_local_dataset(payload: Optional[DatasetTrainRequest] = None) -> Dict[str, Any]:
+    """
+    Loads the actual VeReMi dataset directly from `dataset/`, trains XGBoost + StandardScaler
+    on a stratified 80/20 split, saves `best_model.joblib`, `scaler.pkl`, and verified
+    `evaluation_metrics.json`, and hot-reloads the live inference artifacts.
+    """
+    req = payload or DatasetTrainRequest()
+    try:
+        result = train_and_evaluate_local(
+            force_download=req.force_download,
+            max_rows=req.max_rows,
+        )
+        reload_artifacts()
+        return result
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Local VeReMi dataset training failed: {str(e)}",
+        )
 
 
 @router.get("/model-info")
@@ -123,13 +191,11 @@ def get_model_info() -> Dict[str, Any]:
         else FEATURE_COLUMNS
     )
 
-    verified_metrics = None
-    if os.path.exists(EVAL_METRICS_PATH):
-        try:
-            with open(EVAL_METRICS_PATH, "r", encoding="utf-8") as f:
-                verified_metrics = json.load(f)
-        except Exception:
-            verified_metrics = None
+    freshness = check_metrics_freshness()
+    verified_metrics = freshness["metrics"]
+    is_verified = bool(
+        freshness["exists"] and freshness["fresh"] and verified_metrics is not None
+    )
 
     return {
         "model_class": model.__class__.__name__,
@@ -139,12 +205,20 @@ def get_model_info() -> Dict[str, Any]:
         "scaler_loaded": scaler is not None,
         "treeshap_ready": tree_explainer is not None,
         "lime_ready": True,
-        "metrics_verified": verified_metrics is not None,
-        "verified_metrics": verified_metrics,
+        "dataset_loaded": bool(freshness["engineered_dataset_exists"]),
+        "dataset_path": str(DATASET_CSV_PATH),
+        "raw_dataset_files": freshness["raw_dataset_files"],
+        "metrics_verified": is_verified,
+        "metrics_fresh": bool(freshness["fresh"]),
+        "metrics_stale_reason": freshness["stale_reason"],
+        "verified_metrics": verified_metrics if is_verified else None,
         "metrics_note": (
-            "Loaded from verified evaluation artifact."
-            if verified_metrics is not None
-            else "No runtime evaluation artifact loaded; run the Colab/test-set evaluation script to verify accuracy & ROC-AUC independently."
+            "Loaded from fresh verified local evaluation artifact (backend/models/evaluation_metrics.json)."
+            if is_verified
+            else (
+                freshness["stale_reason"]
+                or "No runtime evaluation artifact yet; click 'Load Dataset & Train' or run `python backend/scripts/preprocess.py` to train and verify directly on the VeReMi dataset."
+            )
         ),
         "disclaimer": XAI_DISCLAIMER,
     }
@@ -174,7 +248,7 @@ def _classify_misbehavior_type(feats: Dict[str, float], risk_class: str) -> str:
     delta_spd = abs(float(feats.get("delta_spd_magnitude", 0.0)))
     h1 = float(feats.get("heading_angle1", 0.0))
     h2 = float(feats.get("heading_angle2", 0.0))
-    heading_jump = abs(h2 - h1)
+    heading_jump = abs((h2 - h1 + math.pi) % (2.0 * math.pi) - math.pi)
 
     if spd2 > 3.0 and delta_pos < 0.5:
         return "Position Spoofing (EventualStop)"
@@ -366,15 +440,21 @@ def analyze_misbehavior(payload: PredictionRequestSchema):
         "timestamp": now_iso,
     })
 
+    trust_before_val = float(db_trust.get("previous_score", 100.0))
     new_trust_val = float(db_trust.get("current_score", 100.0))
-    new_trust_label = (
-        "Trusted"
-        if new_trust_val >= 80.0
-        else ("Suspicious" if new_trust_val >= 50.0 else "Untrusted")
+    trust_delta_val = float(
+        db_trust.get("delta", round(new_trust_val - trust_before_val, 2))
     )
+    resolved_trust_status = str(db_trust.get("trust_status", "Trusted Vehicle"))
+
+    PREDICTIONS[prediction_id]["trust_score_before"] = trust_before_val
+    PREDICTIONS[prediction_id]["trust_score"] = new_trust_val
+    PREDICTIONS[prediction_id]["trust_delta"] = trust_delta_val
+    PREDICTIONS[prediction_id]["trust_status"] = resolved_trust_status
+
     if vehicle_id in VEHICLES:
         VEHICLES[vehicle_id]["trust_score"] = new_trust_val
-        VEHICLES[vehicle_id]["trust_status"] = new_trust_label
+        VEHICLES[vehicle_id]["trust_status"] = resolved_trust_status
         VEHICLES[vehicle_id]["last_activity"] = now_iso
         if risk_class != "Normal":
             VEHICLES[vehicle_id]["attack_type"] = attack_type
@@ -423,8 +503,10 @@ def analyze_misbehavior(payload: PredictionRequestSchema):
         timestamp=now_iso,
         explanation=explanation_text,
         disclaimer=XAI_DISCLAIMER,
+        trust_score_before=trust_before_val,
         trust_score=new_trust_val,
-        trust_status=db_trust.get("trust_status", "Trusted Vehicle"),
+        trust_delta=trust_delta_val,
+        trust_status=resolved_trust_status,
         is_ood=is_ood,
         ood_features=ood_features,
         shap_features=calculated_shap,

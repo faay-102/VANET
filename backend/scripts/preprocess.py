@@ -1,23 +1,76 @@
 """
-VANET Misbehavior Detection - Dataset Pipeline
-----------------------------------------------
-NOTE: All dataset preprocessing, 26-feature engineering, stratified
-80/20 Train-Test splitting, model training, and evaluation are executed
-directly in Google Colab:
-    -> 'colab/VANET_Misbehavior_Detection_Colab.ipynb'
+TRAFFIX — Local VeReMi Dataset Loader, Feature Engineering & XGBoost Trainer.
 
-The trained model binary ('best_model.joblib') generated on Colab is
-exported and placed under 'backend/models/best_model.joblib' for the
-FastAPI backend.
+Loads the actual VeReMi Attack 16 dataset directly into `dataset/veremi_dataset.csv`
+(no separate Google Colab notebook required), engineers all 21 kinematic features,
+trains XGBoost + StandardScaler on a stratified 80/20 split, and saves:
+  - dataset/veremi_dataset.csv
+  - backend/models/best_model.joblib
+  - backend/models/scaler.pkl
+  - backend/models/evaluation_metrics.json
+
+Usage:
+  python backend/scripts/preprocess.py
+  python backend/scripts/preprocess.py --dataset path/to/modifiedat16.csv
+  python backend/scripts/preprocess.py --force-download --max-rows 4000
 """
 
-def main():
-    print("\n" + "="*70)
-    print("VANET MISBEHAVIOR DETECTION - DATASET PIPELINE")
-    print("="*70)
-    print("All preprocessing, train-test splitting, and model training are executed on Google Colab:")
-    print("Path: colab/VANET_Misbehavior_Detection_Colab.ipynb")
-    print("="*70 + "\n")
+import argparse
+import sys
+from pathlib import Path
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from app.services.ml.dataset_pipeline import train_and_evaluate_local
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Load actual VeReMi dataset locally, train XGBoost, and save verified metrics."
+    )
+    parser.add_argument(
+        "--dataset",
+        type=str,
+        default=None,
+        help="Optional local CSV path (raw VeReMi modifiedat16.csv or pre-engineered 21-feature CSV).",
+    )
+    parser.add_argument(
+        "--force-download",
+        action="store_true",
+        help="Re-download authentic VeReMi Attack 16 traces directly into backend/data/veremi_dataset.csv.",
+    )
+    parser.add_argument(
+        "--max-rows",
+        type=int,
+        default=100000,
+        help="Maximum rows to sample from huge multi-million CSVs (default 100000; pass 0 to use 100%% of all rows).",
+    )
+    args = parser.parse_args()
+
+    print("\n" + "=" * 72)
+    print("TRAFFIX — LOCAL VEREMI DATASET & XGBOOST TRAINING PIPELINE")
+    print("=" * 72)
+    result = train_and_evaluate_local(
+        source_path=args.dataset,
+        force_download=args.force_download,
+        max_rows=args.max_rows,
+    )
+    ds = result["dataset"]
+    m = result["metrics"]
+    cm = m["confusion_matrix"]
+
+    print(f"[OK] Dataset Saved:   {ds['dataset_path']}")
+    print(f"[OK] Total Records:   {ds['total_rows']} ({ds['normal_rows']} Normal, {ds['malicious_rows']} Malicious / {ds['attack_ratio_pct']}%)")
+    print(f"[OK] Train / Test:    {m['train_samples']} / {m['test_samples']} (80/20 stratified)")
+    print(f"[OK] Accuracy:        {m['Accuracy']} | Precision: {m['Precision']} | Recall: {m['Recall']} | F1: {m['F1-Score']} | ROC-AUC: {m['ROC-AUC']}")
+    print(f"[OK] Confusion Matrix: TN={cm['tn']}  FP={cm['fp']}  FN={cm['fn']}  TP={cm['tp']}")
+    print(f"[OK] Model Exported:  {result['artifacts']['model_path']}")
+    print(f"[OK] Scaler Exported: {result['artifacts']['scaler_path']}")
+    print(f"[OK] Metrics Saved:   {result['artifacts']['metrics_path']}")
+    print("=" * 72 + "\n")
+
 
 if __name__ == "__main__":
     main()

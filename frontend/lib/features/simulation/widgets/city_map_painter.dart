@@ -272,7 +272,7 @@ class StaticSahiwalMapPainter extends CustomPainter {
       );
     }
 
-    // 2. Smooth curved intersection corner fillets & junction asphalt plazas
+    // 2. Smooth curved intersection corner fillets & junction asphalt plazas (4-way chowk!)
     const double filletRadiusM = 8.0;
     final double halfRoadM =
         (map.roads.isNotEmpty ? map.roads.first.widthMeters * 0.5 : 14.0);
@@ -301,7 +301,7 @@ class StaticSahiwalMapPainter extends CustomPainter {
           ),
       );
 
-      // Carve the 4 curved sidewalk corner quadrants back over the flared pad!
+      // Carve all 4 curved sidewalk corner quadrants back over the flared pad!
       final sidewalkFill =
           isNightMode ? const Color(0xFF8CA3BE) : const Color(0xFFF3EEE3);
       final curbStroke =
@@ -671,6 +671,35 @@ class StaticSahiwalMapPainter extends CustomPainter {
         tx,
         centerWorld: const Offset(141.5, 114.0),
         color: const Color(0xFFFCA5A5),
+      );
+      _drawStationParkingBay(
+        canvas,
+        tx,
+        centerWorld: const Offset(141.5, 126.0),
+        color: const Color(0xFFEF4444),
+      );
+    } else if (map.id == 'four_way_v2v_chowk') {
+      final pillBg =
+          (isNightMode ? const Color(0xFF0F172A) : Colors.white).withOpacity(0.90);
+      final pillFg =
+          isNightMode ? const Color(0xFFE2E8F0) : const Color(0xFF0F172A);
+      final pillBorder =
+          isNightMode ? const Color(0xFF38BDF8).withOpacity(0.55) : const Color(0xFF94A3B8);
+      _drawPillText(canvas, 'NORTH ALT ROUTE', tx.worldToScreen(const Offset(120, 10.5)),
+          bg: pillBg, fg: const Color(0xFF047857), borderColor: const Color(0xFF6EE7B7), fontSize: 7.4, bold: true);
+      _drawPillText(canvas, 'SOUTH ALT ROUTE', tx.worldToScreen(const Offset(120, 160.5)),
+          bg: pillBg, fg: const Color(0xFF047857), borderColor: const Color(0xFF6EE7B7), fontSize: 7.4, bold: true);
+      _drawPillText(canvas, 'WEST', tx.worldToScreen(const Offset(12.5, 85)),
+          bg: pillBg, fg: pillFg, borderColor: pillBorder, fontSize: 7.4, bold: true);
+      _drawPillText(canvas, 'EAST', tx.worldToScreen(const Offset(227.5, 85)),
+          bg: pillBg, fg: pillFg, borderColor: pillBorder, fontSize: 7.4, bold: true);
+
+      // Station parking bays for Police Station (NW) and Rescue 1122 (SE)
+      _drawStationParkingBay(
+        canvas,
+        tx,
+        centerWorld: const Offset(98.5, 44.0),
+        color: const Color(0xFF3B82F6),
       );
       _drawStationParkingBay(
         canvas,
@@ -1604,11 +1633,11 @@ class DynamicVanetOverlayPainter extends CustomPainter {
     final placedLabels = <Rect>[];
     final bool clean = sim.cleanRoadView;
 
-    // 1. Subtle 300m Situational Awareness Radar & 50m V2V Range (hidden in Clean Road View!)
+    // 1. Subtle 300m Situational Awareness Radar & Dynamic Configurable V2V Radius Circles
     if (!clean && sim.show300mRadar) {
       _draw300mSituationalRadar(canvas, tx, night);
     }
-    if (!clean && (sim.showAllV2VRings || sim.showMapLabels)) {
+    if (sim.showV2VNetwork || (!clean && (sim.showAllV2VRings || sim.showMapLabels))) {
       _draw50mV2VRings(canvas, tx, night, placedLabels, size);
     }
 
@@ -1633,9 +1662,11 @@ class DynamicVanetOverlayPainter extends CustomPainter {
     _drawGantryTrafficSignals(canvas, tx, night);
     _drawSimulatedRsus(canvas, tx, night);
 
-    // 6. Concentric V2V Signal Ripples & 50m V2V Links (hidden in Clean Road View!)
-    if (!clean) {
-      _drawV2VSignalRipples(canvas, tx, night);
+    // 6. Dynamic Ad-Hoc V2V Connecting Lines & Signal Ripples
+    if (sim.showV2VNetwork || !clean) {
+      if (!clean) {
+        _drawV2VSignalRipples(canvas, tx, night);
+      }
       _drawActive50mV2VLinks(canvas, tx, night);
     }
 
@@ -1655,8 +1686,8 @@ class DynamicVanetOverlayPainter extends CustomPainter {
     // 9. Confirmed OBB-SAT Accident Hazard Ring (clears once cars are escorted off the road!)
     _drawConfirmedAccidents(canvas, tx, night, placedLabels, size);
 
-    // 10. Crisp Driver-Message Callouts for Blockage / Alt Route / Slow Down / Escort cars
-    if (sim.smartTrafficScenarioActive) {
+    // 10. Crisp Driver-Message & Dynamic V2V Risk Callouts
+    if (sim.smartTrafficScenarioActive || sim.v2vPreventionMode || sim.showV2VNetwork) {
       _drawSmartTrafficVehicleCallouts(canvas, tx, night, placedLabels, size);
     }
 
@@ -1757,7 +1788,7 @@ class DynamicVanetOverlayPainter extends CustomPainter {
     }
   }
 
-  /// 50m Geodesic V2V Communication Range Ring (crisp inner circle around selected car).
+  /// Configurable Dynamic V2V Communication Range Circles (`sim.v2vRadiusMeters`).
   void _draw50mV2VRings(
     Canvas canvas,
     MapViewportTransform tx,
@@ -1765,33 +1796,46 @@ class DynamicVanetOverlayPainter extends CustomPainter {
     List<Rect> placedLabels,
     Size canvasSize,
   ) {
-    final targets =
-        sim.showAllV2VRings ? sim.vehicles : [sim.selectedVehicle];
-    final r50 = tx.metersToPx(sim.mapPreset.v2vRangeMeters);
+    final activeMoving = sim.vehicles
+        .where((v) =>
+            !(v.isEmergency &&
+                (v.interceptionStatus == 'STANDBY' ||
+                    v.interceptionStatus == 'AT_STATION')))
+        .toList();
+    final targets = sim.showAllV2VRings
+        ? activeMoving
+        : (sim.v2vPreventionMode
+            ? activeMoving.where((v) => v.id == 'VEH-101' || v.id == 'VEH-102').toList()
+            : [sim.selectedVehicle]);
+    final rV2v = tx.metersToPx(sim.v2vRadiusMeters);
 
     for (final v in targets) {
       final center = tx.worldToScreen(v.position);
       final isSel = v.id == sim.selectedVehicleId;
-      final color = v.isAttacking
+      final bool isHighRisk = v.riskStatus == SafetyRiskStatus.critical;
+      final bool isMedRisk = v.riskStatus == SafetyRiskStatus.warning;
+      final color = v.isAttacking || isHighRisk
           ? const Color(0xFFEF4444)
-          : (isSel
-              ? (night ? const Color(0xFF22D3EE) : const Color(0xFF059669))
-              : const Color(0xFF0EA5E9));
+          : (isMedRisk
+              ? const Color(0xFFF59E0B)
+              : (isSel
+                  ? (night ? const Color(0xFF22D3EE) : const Color(0xFF059669))
+                  : const Color(0xFF0EA5E9)));
 
-      // Subtle fill (<= 0.07 opacity so roads remain crystal clear)
+      // Subtle translucent fill so roads & cars stay completely clear
       canvas.drawCircle(
         center,
-        r50,
-        Paint()..color = color.withOpacity(isSel ? 0.06 : 0.025),
+        rV2v,
+        Paint()..color = color.withOpacity(isHighRisk ? 0.08 : (isSel ? 0.05 : 0.022)),
       );
       _drawDashedCircle(
         canvas,
         center,
-        r50,
+        rV2v,
         Paint()
-          ..color = color.withOpacity(isSel ? 0.72 : 0.30)
+          ..color = color.withOpacity(isHighRisk ? 0.85 : (isSel ? 0.65 : 0.28))
           ..style = PaintingStyle.stroke
-          ..strokeWidth = isSel ? 1.5 : 1.0,
+          ..strokeWidth = isHighRisk ? 1.8 : (isSel ? 1.4 : 0.95),
         dashRad: 0.14,
         gapRad: 0.09,
       );
@@ -1799,9 +1843,9 @@ class DynamicVanetOverlayPainter extends CustomPainter {
       if (isSel) {
         _drawCollisionFreePill(
           canvas,
-          '50m V2V',
-          Offset(center.dx, center.dy - r50 - 8),
-          anchorTarget: Offset(center.dx, center.dy - r50),
+          '${sim.v2vRadiusMeters.round()}m V2V (${v.connectedPeerIds.length} links)',
+          Offset(center.dx, center.dy - rV2v - 8),
+          anchorTarget: Offset(center.dx, center.dy - rV2v),
           placedLabels: placedLabels,
           canvasSize: canvasSize,
           bg: (night ? const Color(0xFF0F172A) : Colors.white).withOpacity(0.90),
@@ -2116,17 +2160,17 @@ class DynamicVanetOverlayPainter extends CustomPainter {
           '${(remSec ~/ 60).toString().padLeft(2, "0")}:${(remSec % 60).toString().padLeft(2, "0")}';
 
       if (lm.id == 'LM_ST_POLICE') {
-        header = 'POLICE THANA (NW)';
+        header = 'POLICE STATION (NW)';
         if (hasAccident) {
           alertActive = true;
-          if (polStatus == 'FIR FILED (AT THANA)') {
+          if (polStatus == 'FIR FILED (AT STATION)') {
             accent = const Color(0xFF10B981);
             line1 = 'FIR FILED – IN CUSTODY';
             line2 = 'Violator: $violatorPlate';
-          } else if (polStatus == 'ESCORT → THANA') {
+          } else if (polStatus == 'ESCORT → STATION') {
             accent = const Color(0xFF2563EB);
             line1 = '$violatorPlate – POLICE CUSTODY';
-            line2 = 'Escorting → Police Thana';
+            line2 = 'Escorting → Police Station';
           } else if (polStatus == 'ON_SCENE') {
             accent = const Color(0xFF2563EB);
             line1 = '$violatorPlate – POLICE CUSTODY';
@@ -2313,11 +2357,9 @@ class DynamicVanetOverlayPainter extends CustomPainter {
     }
   }
 
-  /// Compact, non-cluttering message callouts on approaching cars receiving
-  /// Road Blockage (~5 min) + Alternative Route / Slow Down instructions,
-  /// Crisp, ultra-compact vehicle ID / registration plate tags in Clear Road View —
-  /// keeps the asphalt completely unobstructed while ensuring every vehicle's ID/plate is readable.
-  /// (All full notifications & system logs stay strictly inside the right-side panel!)
+  /// Compact, collision-free vehicle ID + live driver-message callouts on approaching cars
+  /// receiving Road Blockage (~5 min) + Alternative Route / Incident Occurred · Slow Down
+  /// instructions, and on Police / Rescue 1122 escorting vehicles to Police Station & Hospital!
   void _drawSmartTrafficVehicleCallouts(
     Canvas canvas,
     MapViewportTransform tx,
@@ -2325,18 +2367,82 @@ class DynamicVanetOverlayPainter extends CustomPainter {
     List<Rect> placedLabels,
     Size canvasSize,
   ) {
+    final bool hasAccident = sim.accidentReports.isNotEmpty;
     final bool showPlateToo = sim.zoomLevel >= 1.35;
 
     for (final v in sim.vehicles) {
-      final String label = showPlateToo && v.licensePlate != v.id
+      String label = showPlateToo && v.licensePlate != v.id
           ? '${v.id} · ${v.licensePlate}'
           : v.id;
-
       Color bg = (night ? const Color(0xFF0F172A) : const Color(0xFF1E293B))
           .withOpacity(0.86);
       Color border = Colors.white.withOpacity(0.40);
+      bool priority = v.isCrashed || v.isEmergency || v.isRedLightViolator;
 
-      if (v.isCrashed || v.isRedLightViolator) {
+      if (v.isSpeedingUpToAvoid) {
+        label = '${v.id} · ⚡ Fast Evade ↑';
+        bg = const Color(0xFF0E7490).withOpacity(0.94);
+        border = const Color(0xFF67E8F9);
+        priority = true;
+      } else if (!v.isCrashed && v.riskStatus == SafetyRiskStatus.critical) {
+        label = '🛑 HIGH RISK · EMERG BRAKE (${v.id} · ${v.currentSpeedKmh.round()} km/h)';
+        bg = const Color(0xFFDC2626).withOpacity(0.96);
+        border = const Color(0xFFFECACA);
+        priority = true;
+      } else if (!v.isCrashed &&
+          !v.isSpeedReducedForAccident &&
+          v.riskStatus == SafetyRiskStatus.warning) {
+        label = '⚠ MED RISK · SLOWING (${v.id} · ${v.currentSpeedKmh.round()} km/h)';
+        bg = const Color(0xFFD97706).withOpacity(0.95);
+        border = const Color(0xFFFDE68A);
+        priority = true;
+      } else if (!v.isCrashed &&
+          !v.isSpeedReducedForAccident &&
+          v.riskStatus == SafetyRiskStatus.caution &&
+          sim.v2vPreventionMode) {
+        label = '⚡ LOW RISK · APPROACHING (${v.id} · ${v.currentSpeedKmh.round()} km/h)';
+        bg = const Color(0xFF0284C7).withOpacity(0.92);
+        border = const Color(0xFFBAE6FD);
+        priority = true;
+      } else if (hasAccident && v.isRerouting) {
+        label = '${v.id} · Road Blocked 5m · Alt Route ↪';
+        bg = const Color(0xFF047857).withOpacity(0.94);
+        border = const Color(0xFF6EE7B7);
+        priority = true;
+      } else if (sim.v2vPreventionMode && v.isRerouting) {
+        label = '↪ ALT ROUTE CHOSEN (${v.id} · ${v.currentSpeedKmh.round()} km/h)';
+        bg = const Color(0xFF047857).withOpacity(0.95);
+        border = const Color(0xFF6EE7B7);
+        priority = true;
+      } else if (hasAccident && v.isSpeedReducedForAccident) {
+        label = v.currentSpeedKmh < 3.0
+            ? '⚠ Incident Occurred · Stopped (${v.id})'
+            : '⚠ Incident Occurred · Slow Down ↓ (${v.id})';
+        bg = const Color(0xFFB45309).withOpacity(0.94);
+        border = const Color(0xFFFDE68A);
+        priority = true;
+      } else if (v.escortedByVehicleId == 'POL-601') {
+        label = v.isStopped
+            ? '🚓 ${v.licensePlate} · In Custody'
+            : '🚓 ${v.licensePlate} → Police Station';
+        bg = const Color(0xFF1D4ED8).withOpacity(0.95);
+        border = const Color(0xFF93C5FD);
+        priority = true;
+      } else if (v.escortedByVehicleId == 'AMB-701') {
+        label = v.isStopped
+            ? '🚑 ${v.licensePlate} · At 1122'
+            : '🚑 ${v.licensePlate} → Rescue 1122';
+        bg = const Color(0xFFDC2626).withOpacity(0.95);
+        border = const Color(0xFFFCA5A5);
+        priority = true;
+      } else if (hasAccident &&
+          sim.incidentPopup?.roadCleared != true &&
+          v.id == 'VEH-102') {
+        label = '⚠ Incident Occurred · Hold (${v.id})';
+        bg = const Color(0xFF334155).withOpacity(0.92);
+        border = const Color(0xFFCBD5E1);
+        priority = true;
+      } else if (v.isCrashed || v.isRedLightViolator) {
         bg = const Color(0xFF991B1B).withOpacity(0.92);
         border = const Color(0xFFFCA5A5);
       } else if (v.role == 'police') {
@@ -2345,60 +2451,102 @@ class DynamicVanetOverlayPainter extends CustomPainter {
       } else if (v.role == 'ambulance') {
         bg = const Color(0xFFDC2626).withOpacity(0.92);
         border = const Color(0xFFFCA5A5);
-      } else if (v.isRerouting) {
-        bg = const Color(0xFF047857).withOpacity(0.90);
-        border = const Color(0xFF6EE7B7);
-      } else if (v.isSpeedReducedForAccident) {
-        bg = const Color(0xFFB45309).withOpacity(0.90);
-        border = const Color(0xFFFDE68A);
       }
 
+      // Highlight vehicle with dynamic LOW / MEDIUM / HIGH RISK ring when approaching hazard
       final pos = tx.worldToScreen(v.position);
+      if (!v.isCrashed &&
+          !v.isSpeedReducedForAccident &&
+          (v.riskStatus == SafetyRiskStatus.critical ||
+              v.riskStatus == SafetyRiskStatus.warning ||
+              (sim.v2vPreventionMode && v.riskStatus == SafetyRiskStatus.caution))) {
+        final bool flashOn = (pulsePhase * 6).floor().isEven;
+        final Color ringC = v.riskStatus == SafetyRiskStatus.critical
+            ? const Color(0xFFEF4444)
+            : (v.riskStatus == SafetyRiskStatus.warning
+                ? const Color(0xFFF59E0B)
+                : const Color(0xFF38BDF8));
+        final double ringR =
+            tx.metersToPx(4.8).clamp(11.0, 22.0).toDouble() + (flashOn ? 2.5 : 0.0);
+        canvas.drawCircle(
+          pos,
+          ringR,
+          Paint()
+            ..color = ringC.withOpacity(
+                v.riskStatus == SafetyRiskStatus.critical ? (flashOn ? 0.95 : 0.35) : 0.80)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = v.riskStatus == SafetyRiskStatus.critical ? 2.6 : 1.8,
+        );
+      }
+
+      if (!priority && sim.showV2VNetwork && v.connectedPeerIds.isNotEmpty) {
+        label = '${v.id} · ${v.currentSpeedKmh.round()} km/h · ${v.connectedPeerIds.length}⚡';
+      }
+
       _drawCollisionFreePill(
         canvas,
         label,
-        pos + const Offset(0, -14),
+        pos + const Offset(0, -16),
         anchorTarget: pos,
         placedLabels: placedLabels,
         canvasSize: canvasSize,
         bg: bg,
         fg: Colors.white,
         borderColor: border,
-        fontSize: 7.2,
+        fontSize: priority ? 7.6 : 7.1,
         bold: true,
-        forceDraw: v.isCrashed || v.isEmergency || v.isRedLightViolator,
+        forceDraw: priority,
       );
     }
   }
 
-  /// Subtle clean emerald dashed path on the bypass road when vehicles divert to an Alternative Route.
+  /// Glowing animated emerald alternative route path when vehicles divert to an Alternative Route
+  /// so viewers clearly see the exact alternative road being chosen in real time!
   void _drawAlternativeBypassIndicators(
     Canvas canvas,
     MapViewportTransform tx,
     bool night,
   ) {
+    final glowPaint = Paint()
+      ..color = const Color(0xFF10B981).withOpacity(night ? 0.28 : 0.22)
+      ..strokeWidth = (7.2 * sim.zoomLevel).clamp(4.5, 10.5).toDouble()
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke;
     final paint = Paint()
-      ..color = const Color(0xFF10B981).withOpacity(night ? 0.55 : 0.65)
-      ..strokeWidth = (1.8 * sim.zoomLevel).clamp(1.4, 2.8).toDouble()
+      ..color = const Color(0xFF059669).withOpacity(night ? 0.92 : 0.90)
+      ..strokeWidth = (2.4 * sim.zoomLevel).clamp(1.8, 3.8).toDouble()
       ..strokeCap = StrokeCap.round;
 
     for (final v in sim.vehicles) {
       if (!v.isRerouting || v.routeWaypoints.length < 2) continue;
       final wpIdx = v.waypointIndex % v.routeWaypoints.length;
-      final nextWp = v.routeWaypoints[wpIdx];
-      final afterWp = v.routeWaypoints[(wpIdx + 1) % v.routeWaypoints.length];
-      _drawDashedSegment(
-        canvas,
+      final pts = <Offset>[
         tx.worldToScreen(v.position),
-        tx.worldToScreen(nextWp),
-        paint,
-      );
-      _drawDashedSegment(
-        canvas,
-        tx.worldToScreen(nextWp),
-        tx.worldToScreen(afterWp),
-        paint,
-      );
+        tx.worldToScreen(v.routeWaypoints[wpIdx]),
+        tx.worldToScreen(v.routeWaypoints[(wpIdx + 1) % v.routeWaypoints.length]),
+        if (v.routeWaypoints.length >= 3)
+          tx.worldToScreen(
+            v.routeWaypoints[(wpIdx + 2) % v.routeWaypoints.length],
+          ),
+      ];
+      final path = Path()..moveTo(pts.first.dx, pts.first.dy);
+      for (int i = 1; i < pts.length; i++) {
+        path.lineTo(pts[i].dx, pts[i].dy);
+      }
+      canvas.drawPath(path, glowPaint);
+
+      for (int i = 0; i < pts.length - 1; i++) {
+        _drawDashedSegment(canvas, pts[i], pts[i + 1], paint);
+        final t = (pulsePhase + i * 0.28) % 1.0;
+        final dot = Offset.lerp(pts[i], pts[i + 1], t)!;
+        canvas.drawCircle(dot, 3.2, Paint()..color = Colors.white);
+        canvas.drawCircle(
+          dot,
+          5.0,
+          Paint()..color = const Color(0xFF10B981).withOpacity(0.55),
+        );
+      }
     }
   }
 
@@ -2752,10 +2900,17 @@ class DynamicVanetOverlayPainter extends CustomPainter {
           link.toId == sim.selectedVehicleId;
 
       final Color lineColor;
-      if (!link.accepted) {
-        lineColor = const Color(0xFFEF4444); // Rejected rogue V2V attempt
-      } else if (link.isAlert) {
-        lineColor = const Color(0xFFF97316); // Accident warning V2V
+      final bool isHighRiskLink = link.riskLevel == SafetyRiskStatus.critical;
+      final bool isMedRiskLink = link.riskLevel == SafetyRiskStatus.warning;
+      final bool isLowRiskLink = link.riskLevel == SafetyRiskStatus.caution;
+      final bool flashHigh = (pulsePhase * 6).floor().isEven;
+
+      if (!link.accepted || isHighRiskLink) {
+        lineColor = const Color(0xFFEF4444); // HIGH RISK emergency braking or rejected rogue link
+      } else if (isMedRiskLink || link.isAlert) {
+        lineColor = const Color(0xFFF97316); // MEDIUM RISK / warning link
+      } else if (isLowRiskLink) {
+        lineColor = const Color(0xFFFACC15); // LOW RISK approaching detected
       } else {
         lineColor =
             night ? const Color(0xFF22D3EE) : const Color(0xFF059669);
@@ -2772,20 +2927,24 @@ class DynamicVanetOverlayPainter extends CustomPainter {
             ..strokeWidth = isSelectedLink ? 2.0 : 1.4,
         );
       } else {
+        final double riskAlpha = isHighRiskLink
+            ? (flashHigh ? 0.98 : 0.45)
+            : (isMedRiskLink ? 0.92 : (isSelectedLink ? 0.88 : 0.55));
         // Soft luminous glow + crisp accepted V2V line
         canvas.drawLine(
           p1,
           p2,
           Paint()
-            ..color = lineColor.withOpacity(night ? 0.26 : 0.16)
-            ..strokeWidth = isSelectedLink ? 5.5 : 3.5,
+            ..color = lineColor.withOpacity(
+                isHighRiskLink ? (flashHigh ? 0.48 : 0.18) : (night ? 0.24 : 0.15))
+            ..strokeWidth = isHighRiskLink ? 7.5 : (isSelectedLink ? 5.0 : 3.2),
         );
         canvas.drawLine(
           p1,
           p2,
           Paint()
-            ..color = lineColor.withOpacity(isSelectedLink ? 0.92 : 0.65)
-            ..strokeWidth = isSelectedLink ? 1.8 : 1.25,
+            ..color = lineColor.withOpacity(riskAlpha)
+            ..strokeWidth = isHighRiskLink ? 2.6 : (isMedRiskLink ? 2.2 : (isSelectedLink ? 1.7 : 1.2)),
         );
       }
 
@@ -2814,20 +2973,29 @@ class DynamicVanetOverlayPainter extends CustomPainter {
         );
       }
 
-      // Zoom-aware midpoint distance pill ONLY for selected vehicle at medium/high zoom
-      if (isSelectedLink && sim.zoomLevel >= 1.35) {
+      // Show midpoint distance + risk tag for active risk links OR selected vehicle at zoom
+      if (isHighRiskLink || isMedRiskLink || (isSelectedLink && sim.zoomLevel >= 1.20)) {
         final mid = Offset.lerp(p1, p2, 0.5)!;
-        final label = link.accepted
-            ? '${link.distanceMeters.toStringAsFixed(0)}m'
-            : 'REJ ${link.distanceMeters.toStringAsFixed(0)}m';
+        final String label;
+        if (!link.accepted) {
+          label = 'REJ ${link.distanceMeters.toStringAsFixed(0)}m';
+        } else if (isHighRiskLink) {
+          label = '🛑 HIGH ${link.distanceMeters.toStringAsFixed(0)}m'
+              '${link.ttcSeconds != null ? " · ${link.ttcSeconds!.toStringAsFixed(1)}s" : ""}';
+        } else if (isMedRiskLink) {
+          label = '⚠ MED ${link.distanceMeters.toStringAsFixed(0)}m'
+              '${link.ttcSeconds != null ? " · ${link.ttcSeconds!.toStringAsFixed(1)}s" : ""}';
+        } else {
+          label = '${link.distanceMeters.toStringAsFixed(0)}m';
+        }
         _drawPillText(
           canvas,
           label,
           mid,
-          bg: (night ? const Color(0xFF0F172A) : Colors.white).withOpacity(0.90),
+          bg: (night ? const Color(0xFF0F172A) : Colors.white).withOpacity(0.92),
           fg: lineColor,
-          borderColor: lineColor.withOpacity(0.6),
-          fontSize: 7.4,
+          borderColor: lineColor.withOpacity(0.70),
+          fontSize: isHighRiskLink || isMedRiskLink ? 7.6 : 7.2,
           bold: true,
         );
       }
@@ -2914,12 +3082,12 @@ class DynamicVanetOverlayPainter extends CustomPainter {
     final isSelected = v.id == sim.selectedVehicleId;
     final bool isVan = v.role == 'ambulance' || v.role == 'suspicious';
     final len = tx
-        .metersToPx(isVan ? 9.0 : 8.4)
-        .clamp(20.0, 56.0)
+        .metersToPx(isVan ? 7.4 : 6.8)
+        .clamp(17.0, 48.0)
         .toDouble();
     final wid = tx
-        .metersToPx(isVan ? 4.3 : 4.0)
-        .clamp(11.0, 28.0)
+        .metersToPx(isVan ? 3.6 : 3.3)
+        .clamp(9.5, 24.0)
         .toDouble();
 
     canvas.save();

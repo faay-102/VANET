@@ -79,6 +79,8 @@ def test_prediction_analyze():
     assert info_data["n_features_expected"] == 21
     assert "feature_order" in info_data
     assert "metrics_verified" in info_data
+    assert "metrics_fresh" in info_data
+    assert "raw_dataset_files" in info_data
     assert "disclaimer" in info_data
 
     # 4b. Valid VeReMi EventualStop telemetry with license plate
@@ -102,6 +104,12 @@ def test_prediction_analyze():
     assert body["risk_class"] in ("Normal", "Suspicious", "Malicious")
     assert body["license_plate"] == "SLW-2045"
     assert "confidence" in body
+    assert body["trust_score_before"] is not None
+    assert body["trust_score"] is not None
+    assert body["trust_delta"] is not None
+    assert abs(
+        body["trust_delta"] - round(body["trust_score"] - body["trust_score_before"], 2)
+    ) < 1e-6
     assert "timestamp" in body and len(body["timestamp"]) > 0
     assert "disclaimer" in body and "model behavior" in body["disclaimer"].lower()
 
