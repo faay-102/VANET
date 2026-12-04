@@ -11,7 +11,7 @@ Supports 50,000+ to 3,000,000+ authentic VeReMi records directly inside `dataset
          pos-x1..2, spd-x1..2, sendtime_1..2, AttackerType)
       4. Pre-engineered 21-feature CSV (`dataset/veremi_dataset.csv`)
   - Outputs:
-      - Engineered CSV: dataset/veremi_dataset.csv
+      - Processed CSV:  dataset/processed_dataset.csv
       - Trained Model:  backend/models/best_model.joblib
       - Scaler:         backend/models/scaler.pkl
       - Metrics JSON:   backend/models/evaluation_metrics.json
@@ -45,7 +45,9 @@ from app.services.xai.config import BACKEND_DIR, MODEL_PATH
 
 PROJECT_ROOT = BACKEND_DIR.parent
 DATA_DIR = PROJECT_ROOT / "dataset"
-DATASET_CSV_PATH = DATA_DIR / "veremi_dataset.csv"
+RAW_DATASET_CSV_PATH = DATA_DIR / "raw_dataset.csv"
+DATASET_CSV_PATH = DATA_DIR / "processed_dataset.csv"
+PROCESSED_CSV_NAMES = {"processed_dataset.csv", "veremi_dataset.csv"}
 SCALER_PATH = BACKEND_DIR / "models" / "scaler.pkl"
 EVAL_METRICS_PATH = BACKEND_DIR / "models" / "evaluation_metrics.json"
 
@@ -278,13 +280,15 @@ def _stratified_cap(df: pd.DataFrame, max_rows: int) -> pd.DataFrame:
 
 def _discover_raw_dataset_sources() -> List[Path]:
     """
-    Finds any raw VeReMi CSV or ZIP files placed in `dataset/` (including subfolders,
-    excluding engineered `veremi_dataset.csv`).
+    Finds raw VeReMi CSV or ZIP files placed in `dataset/` (preferring `raw_dataset.csv`,
+    excluding derived `processed_dataset.csv` / legacy `veremi_dataset.csv`).
     """
     if not DATA_DIR.exists():
         return []
+    if RAW_DATASET_CSV_PATH.exists():
+        return [RAW_DATASET_CSV_PATH]
     csvs = sorted(
-        p for p in DATA_DIR.rglob("*.csv") if p.name.lower() != "veremi_dataset.csv"
+        p for p in DATA_DIR.rglob("*.csv") if p.name.lower() not in PROCESSED_CSV_NAMES
     )
     if csvs:
         return csvs
@@ -465,7 +469,7 @@ def check_metrics_freshness() -> Dict[str, Any]:
     if SCALER_PATH.exists() and SCALER_PATH.stat().st_mtime > metrics_mtime + tolerance_sec:
         stale_reasons.append("scaler.pkl was modified after evaluation_metrics.json")
     if engineered_exists and DATASET_CSV_PATH.stat().st_mtime > metrics_mtime + tolerance_sec:
-        stale_reasons.append("dataset/veremi_dataset.csv was updated after evaluation_metrics.json")
+        stale_reasons.append("dataset/processed_dataset.csv was updated after evaluation_metrics.json")
 
     for src in raw_sources:
         if src.stat().st_mtime > metrics_mtime + tolerance_sec:

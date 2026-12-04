@@ -125,8 +125,8 @@ class DatasetTrainRequest(BaseModel):
 @router.get("/dataset/summary")
 def dataset_summary(auto_load: bool = True) -> Dict[str, Any]:
     """
-    Loads the local Kaggle VeReMi dataset (`dataset/veremi_extension_simple.csv` ->
-    `dataset/veremi_dataset.csv`) and returns row counts, class balance, and feature metadata.
+    Loads the local VeReMi dataset (`dataset/raw_dataset.csv` ->
+    `dataset/processed_dataset.csv`) and returns row counts, class balance, and feature metadata.
     """
     try:
         return get_dataset_summary(auto_load=auto_load)

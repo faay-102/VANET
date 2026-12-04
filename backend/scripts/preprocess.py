@@ -1,10 +1,10 @@
 """
 TRAFFIX — Local Kaggle VeReMi Dataset Loader, Feature Engineering & XGBoost Trainer.
 
-Reads `dataset/veremi_extension_simple.csv` (3.19M-row Kaggle VeReMi Extension Simple),
-engineers all 21 kinematic features into `dataset/veremi_dataset.csv`, trains fast
+Reads `dataset/raw_dataset.csv` (3.19M-row Kaggle VeReMi Extension Simple),
+engineers all 21 kinematic features into `dataset/processed_dataset.csv`, trains fast
 histogram XGBoost + StandardScaler on a stratified 80/20 split, and saves:
-  - dataset/veremi_dataset.csv
+  - dataset/processed_dataset.csv
   - backend/models/best_model.joblib
   - backend/models/scaler.pkl
   - backend/models/evaluation_metrics.json
@@ -13,7 +13,7 @@ Usage:
   python backend/scripts/preprocess.py
   python backend/scripts/preprocess.py --max-rows 200000
   python backend/scripts/preprocess.py --max-rows 0
-  python backend/scripts/preprocess.py --dataset dataset/veremi_extension_simple.csv
+  python backend/scripts/preprocess.py --dataset dataset/raw_dataset.csv
 """
 
 import argparse
@@ -35,12 +35,12 @@ def main() -> None:
         "--dataset",
         type=str,
         default=None,
-        help="Optional local CSV path (raw Kaggle veremi_extension_simple.csv or pre-engineered 21-feature dataset/veremi_dataset.csv).",
+        help="Optional local CSV path (raw dataset/raw_dataset.csv or pre-engineered 21-feature dataset/processed_dataset.csv).",
     )
     parser.add_argument(
         "--force-download",
         action="store_true",
-        help="Force rebuilding dataset/veremi_dataset.csv from the raw CSV in dataset/.",
+        help="Force rebuilding dataset/processed_dataset.csv from dataset/raw_dataset.csv.",
     )
     parser.add_argument(
         "--max-rows",

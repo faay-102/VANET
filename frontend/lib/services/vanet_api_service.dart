@@ -143,7 +143,7 @@ class VanetApiService {
     }
   }
 
-  /// 3b-i. Load Actual Local Kaggle VeReMi Dataset Summary (`dataset/veremi_dataset.csv`)
+  /// 3b-i. Load Actual Local Kaggle VeReMi Dataset Summary (`dataset/processed_dataset.csv`)
   Future<Map<String, dynamic>> getDatasetSummary({bool autoLoad = true}) async {
     try {
       final response = await client
@@ -161,7 +161,7 @@ class VanetApiService {
     }
   }
 
-  /// 3b-ii. Fetch Actual Rows from `dataset/veremi_dataset.csv` for Live Inference
+  /// 3b-ii. Fetch Actual Rows from `dataset/processed_dataset.csv` for Live Inference
   Future<Map<String, dynamic>> getDatasetSamples({
     int limit = 12,
     String label = 'all',

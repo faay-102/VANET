@@ -8,7 +8,7 @@ held-out test metrics and saves backend/models/evaluation_metrics.json.
 
 Usage:
   python backend/scripts/verify_ml_model.py
-  python backend/scripts/verify_ml_model.py --dataset path/to/veremi_dataset.csv
+  python backend/scripts/verify_ml_model.py --dataset dataset/processed_dataset.csv
 """
 
 import argparse

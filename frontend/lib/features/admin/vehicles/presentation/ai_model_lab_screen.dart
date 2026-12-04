@@ -31,7 +31,7 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
   Map<String, dynamic>? _modelInfo;
   bool _loadingModelInfo = true;
 
-  // Live Local VeReMi Dataset State (loaded directly from dataset/veremi_dataset.csv)
+  // Live Local VeReMi Dataset State (loaded directly from dataset/processed_dataset.csv)
   Map<String, dynamic>? _datasetSummary;
   String? _datasetError;
   List<Map<String, dynamic>> _datasetSamples = const [];
@@ -937,10 +937,10 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
                 : '';
             return Text(
               loaded
-                  ? 'Engineered cache: dataset/veremi_dataset.csv ($normalRows Normal · $maliciousRows Malicious · 21 VeReMi features).$rawNote'
+                  ? 'Processed dataset: dataset/processed_dataset.csv ($normalRows Normal · $maliciousRows Malicious · 21 VeReMi features).$rawNote'
                   : (_datasetError != null
                       ? 'Backend notice: $_datasetError'
-                      : 'Start FastAPI backend and tap below to engineer your raw CSV in dataset/ into dataset/veremi_dataset.csv.$rawNote'),
+                      : 'Start FastAPI backend and tap below to process dataset/raw_dataset.csv into dataset/processed_dataset.csv.$rawNote'),
               style: GoogleFonts.outfit(
                 fontSize: 11.5,
                 color: (!loaded && _datasetError != null)
