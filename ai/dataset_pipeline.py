@@ -1,20 +1,13 @@
 """
-Direct In-Project VeReMi Dataset Loader, Multi-Format Feature Engineer & Local Trainer.
+TRAFFIX AI — Local VeReMi Dataset Loader, 21-Feature Engineer & XGBoost Trainer.
 
-Supports 50,000+ to 3,000,000+ authentic VeReMi records directly inside `dataset/`:
-  - Auto-detects ANY CSV dropped into `dataset/`:
-      1. Kaggle VeReMi Extension Simple (`veremi_extension_simple.csv`, 3.19M rows:
-         posx, posy, spdx, spdy, sendTime, sender, class / Attack_type)
-      2. Zenodo Preprocessed VeReMi (`balanced_veremi_dataset.csv`:
-         pos_0, pos_1, spd_0, spd_1, rcvTime/sendTime, sender, AttackerType)
-      3. GitHub 2-Consecutive BSM CSV (`modifiedat16.csv` / `at*.csv`:
-         pos-x1..2, spd-x1..2, sendtime_1..2, AttackerType)
-      4. Pre-engineered 21-feature CSV (`dataset/veremi_dataset.csv`)
-  - Outputs:
-      - Processed CSV:  dataset/processed_dataset.csv
-      - Trained Model:  backend/models/best_model.joblib
-      - Scaler:         backend/models/scaler.pkl
-      - Metrics JSON:   backend/models/evaluation_metrics.json
+Reads `dataset/raw_dataset.csv` (3.19M-row Kaggle VeReMi Extension Simple) in
+memory-safe 120k-row chunks, pairs consecutive vehicle BSMs into 21 kinematic
+features, trains fast histogram XGBoost + StandardScaler, and saves:
+  - Processed CSV:  dataset/processed_dataset.csv
+  - Trained Model:  ai/models/best_model.joblib
+  - Scaler:         ai/models/scaler.pkl
+  - Metrics JSON:   ai/models/evaluation_metrics.json
 """
 
 from __future__ import annotations
@@ -41,24 +34,21 @@ from sklearn.metrics import (
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 
-from app.services.xai.config import BACKEND_DIR, MODEL_PATH
-
-PROJECT_ROOT = BACKEND_DIR.parent
-DATA_DIR = PROJECT_ROOT / "dataset"
-RAW_DATASET_CSV_PATH = DATA_DIR / "raw_dataset.csv"
-DATASET_CSV_PATH = DATA_DIR / "processed_dataset.csv"
-PROCESSED_CSV_NAMES = {"processed_dataset.csv", "veremi_dataset.csv"}
-SCALER_PATH = BACKEND_DIR / "models" / "scaler.pkl"
-EVAL_METRICS_PATH = BACKEND_DIR / "models" / "evaluation_metrics.json"
-
-ONLINE_VEREMI_URLS = (
-    "https://raw.githubusercontent.com/aektasharma/"
-    "Veremi-dataset-classification/main/Dataset/modifiedat16.csv",
-    "https://raw.githubusercontent.com/aektasharma/"
-    "Veremi-dataset-classification/master/Dataset/modifiedat16.csv",
+from ai.config import (
+    DATASET_DIR as DATA_DIR,
+    EVAL_METRICS_PATH,
+    MODEL_PATH,
+    MODELS_DIR,
+    PROCESSED_DATASET_CSV_PATH as DATASET_CSV_PATH,
+    PROJECT_ROOT,
+    RAW_DATASET_CSV_PATH,
+    SCALER_PATH,
+    resolve_artifact_path,
 )
 
-# Default 100,000 rows (well above 50,000+ FYP requirement, fast ~3s CPU training).
+PROCESSED_CSV_NAMES = {"processed_dataset.csv", "veremi_dataset.csv"}
+
+# Default 100,000 rows (well above 50,000+ FYP requirement, fast ~2s CPU training).
 # Set max_rows=0 to train on 100% of all rows in the CSV with no cap.
 DEFAULT_MAX_ROWS = 100000
 
@@ -149,15 +139,14 @@ def _extract_binary_label(raw_df: pd.DataFrame) -> pd.Series:
 def engineer_veremi_features(raw_df: pd.DataFrame) -> pd.DataFrame:
     """
     Auto-detects VeReMi CSV format and outputs the exact 21 kinematic features + `is_malicious`:
-      - Format 1: Pre-engineered 21-feature CSV (`veremi_dataset.csv`)
-      - Format 2: 2-consecutive BSM pair CSV (`modifiedat16.csv`: pos-x1..2, spd-x1..2, sendtime_1..2)
-      - Format 3: Kaggle `veremi_extension_simple.csv` (posx, posy, spdx, spdy, sendTime, sender, class)
-      - Format 4: Zenodo `balanced_veremi_dataset.csv` (pos_0, pos_1, spd_0, spd_1, rcvTime/sendTime, sender)
+      - Pre-processed 21-feature CSV (`dataset/processed_dataset.csv`)
+      - Single-BSM Kaggle VeReMi CSV (`dataset/raw_dataset.csv`: posx, posy, spdx, spdy, sendTime, sender, class)
+      - Pre-paired 2-consecutive BSM CSV (pos-x1..2, spd-x1..2, sendtime_1..2)
     """
     cols = set(raw_df.columns)
     cols_lower = {c.lower(): c for c in raw_df.columns}
 
-    # Format 1: Already engineered 21-feature dataset
+    # Format 1: Already processed 21-feature dataset
     if set(FEATURE_COLUMNS + ["is_malicious"]).issubset(cols):
         clean = raw_df[FEATURE_COLUMNS + ["is_malicious"]].copy()
         for col in FEATURE_COLUMNS:
@@ -167,7 +156,7 @@ def engineer_veremi_features(raw_df: pd.DataFrame) -> pd.DataFrame:
         )
         return clean.replace([np.inf, -np.inf], np.nan).dropna().reset_index(drop=True)
 
-    # Format 2: Pre-paired 2-consecutive BSM CSV (`modifiedat16.csv`)
+    # Format 2: Pre-paired 2-consecutive BSM CSV
     if {"pos-x1", "pos-y1", "spd-x1", "spd-y1", "pos-x2", "pos-y2", "spd-x2", "spd-y2"}.issubset(cols):
         t1_col = cols_lower.get("sendtime_1") or cols_lower.get("sendtime1")
         t2_col = cols_lower.get("sendtime_2") or cols_lower.get("sendtime2")
@@ -190,7 +179,7 @@ def engineer_veremi_features(raw_df: pd.DataFrame) -> pd.DataFrame:
             is_malicious=_extract_binary_label(raw_df),
         )
 
-    # Format 3 & 4: Single-BSM VeReMi Extension (Kaggle 3.19M rows) or Zenodo CSV
+    # Format 3: Single-BSM Kaggle VeReMi (`dataset/raw_dataset.csv`)
     px_col = cols_lower.get("posx") or cols_lower.get("pos_0") or cols_lower.get("pos_x")
     py_col = cols_lower.get("posy") or cols_lower.get("pos_1") or cols_lower.get("pos_y")
     sx_col = cols_lower.get("spdx") or cols_lower.get("spd_0") or cols_lower.get("spd_x")
@@ -249,8 +238,8 @@ def engineer_veremi_features(raw_df: pd.DataFrame) -> pd.DataFrame:
 
     raise ValueError(
         f"Unsupported VeReMi CSV schema. Found columns: {list(raw_df.columns)}. "
-        "Supported schemas: veremi_extension_simple.csv (Kaggle), balanced_veremi_dataset.csv (Zenodo), "
-        "modifiedat16.csv (GitHub), or pre-engineered 21-feature veremi_dataset.csv."
+        "Expected Kaggle raw_dataset.csv (posx, posy, spdx, spdy, sendTime, sender, class) "
+        "or pre-processed 21-feature processed_dataset.csv."
     )
 
 
@@ -297,17 +286,14 @@ def _discover_raw_dataset_sources() -> List[Path]:
 
 def _read_and_engineer_source(path: Path, max_rows: int) -> pd.DataFrame:
     """
-    Reads either a `.csv` or a Kaggle `.zip` archive in memory-safe chunks across the
-    ENTIRE file so even if a 3.19M-row CSV is grouped by attack type, every attack class
-    is captured proportionally without running out of RAM!
+    Reads a `.csv` or `.zip` archive in memory-safe 120k-row chunks across the entire
+    file so every attack class in multi-million-row CSVs is captured proportionally.
     """
     def _process_stream(stream_or_path: Any) -> pd.DataFrame:
-        # Small/medium files (<= 40 MB) read in one shot for fastest exact per-sender pairing
         if isinstance(stream_or_path, Path) and stream_or_path.stat().st_size <= 40 * 1024 * 1024:
             raw_df = pd.read_csv(stream_or_path, low_memory=False)
             return _stratified_cap(engineer_veremi_features(raw_df), max_rows)
 
-        # Large multi-million-row CSVs (e.g., Kaggle 3.19M-row VeReMi): chunked full-file scan!
         per_chunk_cap = max(int(max_rows // 12), 8000) if max_rows > 0 else 0
         collected: List[pd.DataFrame] = []
 
@@ -347,26 +333,25 @@ def load_veremi_dataset(
     max_rows: int = DEFAULT_MAX_ROWS,
 ) -> pd.DataFrame:
     """
-    Loads the actual VeReMi dataset directly from `dataset/` (50,000–100,000+ rows by default!).
-    Search order:
-      1. Explicit `source_path` CSV/ZIP (if provided)
-      2. Cached `dataset/veremi_dataset.csv` (rebuilt automatically if a newer raw CSV/ZIP is placed in `dataset/`)
-      3. Any raw `.csv` or `.zip` file(s) inside `dataset/` (Kaggle `veremi_extension_simple.csv`,
-         Zenodo `balanced_veremi_dataset.csv`, or GitHub `modifiedat16.csv` / `at*.csv`)
-      4. Online fallback mirror (`modifiedat16.csv`)
+    Loads the processed 21-feature dataset from `dataset/processed_dataset.csv`,
+    automatically building or rebuilding it from `dataset/raw_dataset.csv` whenever needed.
     """
     global _dataset_df_cache
     DATA_DIR.mkdir(parents=True, exist_ok=True)
 
     if source_path and os.path.exists(source_path):
-        engineered = _read_and_engineer_source(Path(source_path), max_rows)
+        src_p = Path(source_path)
+        if src_p.resolve() == DATASET_CSV_PATH.resolve():
+            df_existing = engineer_veremi_features(pd.read_csv(DATASET_CSV_PATH, low_memory=False))
+            _dataset_df_cache = df_existing
+            return _stratified_cap(df_existing, max_rows)
+        engineered = _read_and_engineer_source(src_p, max_rows)
         engineered.to_csv(DATASET_CSV_PATH, index=False)
         _dataset_df_cache = engineered
         return engineered
 
     raw_local_files = _discover_raw_dataset_sources()
 
-    # Use existing engineered cache if up to date (and no newer raw file or larger max_rows requested)
     if not force_download and DATASET_CSV_PATH.exists():
         cache_mtime = DATASET_CSV_PATH.stat().st_mtime
         has_newer_raw = any(p.stat().st_mtime > cache_mtime for p in raw_local_files)
@@ -377,14 +362,12 @@ def load_veremi_dataset(
                 else engineer_veremi_features(pd.read_csv(DATASET_CSV_PATH, low_memory=False))
             )
             _dataset_df_cache = df_cached
-            # If user asked for a larger max_rows (or 0 = full CSV) and raw files exist, rebuild!
             need_rebuild = bool(raw_local_files) and (
                 max_rows == 0 or (max_rows > len(df_cached) + 1000)
             )
             if not need_rebuild:
                 return _stratified_cap(df_cached, max_rows)
 
-    # Build from any local raw CSV/ZIP file(s) placed in `dataset/`
     if raw_local_files:
         frames: List[pd.DataFrame] = []
         per_file_cap = (
@@ -400,46 +383,33 @@ def load_veremi_dataset(
         _dataset_df_cache = engineered
         return engineered
 
-    # Online fallback stream if `dataset/` has no CSV yet
-    raw_online = None
-    last_err: Optional[Exception] = None
-    for url in ONLINE_VEREMI_URLS:
-        try:
-            raw_online = pd.read_csv(url, low_memory=False)
-            break
-        except Exception as exc:
-            last_err = exc
-    if raw_online is None:
-        raise RuntimeError(
-            f"Could not download VeReMi CSV automatically ({last_err}). "
-            f"Please download Kaggle 'veremi_extension_simple.csv' (3.19M rows) or "
-            f"'modifiedat16.csv' and place it inside '{DATA_DIR}'."
-        )
-
-    engineered = _stratified_cap(engineer_veremi_features(raw_online), max_rows)
-    engineered.to_csv(DATASET_CSV_PATH, index=False)
-    _dataset_df_cache = engineered
-    return engineered
+    raise RuntimeError(
+        f"No raw dataset found inside '{DATA_DIR}'. "
+        "Please place Kaggle VeReMi Extension Simple as 'dataset/raw_dataset.csv' and run `python ai/preprocess.py`."
+    )
 
 
 def check_metrics_freshness() -> Dict[str, Any]:
     """
-    Verifies whether `backend/models/evaluation_metrics.json` exists and is strictly
-    newer than `best_model.joblib`, `scaler.pkl`, `dataset/veremi_dataset.csv`,
-    and any raw CSV/ZIP source placed inside `dataset/`.
-    Ensures stale evaluation metrics are NEVER reported as current verified results.
+    Verifies whether `ai/models/evaluation_metrics.json` exists and is strictly newer
+    than `best_model.joblib`, `scaler.pkl`, `dataset/processed_dataset.csv`, and
+    `dataset/raw_dataset.csv`. Ensures stale metrics are NEVER shown as verified results.
     """
     raw_sources = _discover_raw_dataset_sources()
     raw_names = [p.name for p in raw_sources]
     engineered_exists = DATASET_CSV_PATH.exists()
 
-    if not EVAL_METRICS_PATH.exists():
+    active_metrics_path = resolve_artifact_path("evaluation_metrics.json")
+    active_model_path = resolve_artifact_path("best_model.joblib")
+    active_scaler_path = resolve_artifact_path("scaler.pkl")
+
+    if not active_metrics_path.exists():
         return {
             "exists": False,
             "fresh": False,
             "stale_reason": (
-                "No runtime evaluation artifact yet; click 'Load Dataset & Train' or run "
-                "`python backend/scripts/preprocess.py` to train and verify on the local VeReMi dataset."
+                "No runtime evaluation artifact yet; click 'Load Dataset & Train Locally' or run "
+                "`python ai/preprocess.py` to train and verify on the local dataset."
             ),
             "metrics": None,
             "raw_dataset_files": raw_names,
@@ -447,26 +417,25 @@ def check_metrics_freshness() -> Dict[str, Any]:
         }
 
     try:
-        with open(EVAL_METRICS_PATH, "r", encoding="utf-8") as f:
+        with open(active_metrics_path, "r", encoding="utf-8") as f:
             metrics = json.load(f)
     except Exception as exc:
         return {
             "exists": True,
             "fresh": False,
-            "stale_reason": f"Could not parse evaluation_metrics.json ({exc}); re-run local training.",
+            "stale_reason": f"Could not parse evaluation_metrics.json ({exc}); re-run `python ai/preprocess.py`.",
             "metrics": None,
             "raw_dataset_files": raw_names,
             "engineered_dataset_exists": engineered_exists,
         }
 
-    metrics_mtime = EVAL_METRICS_PATH.stat().st_mtime
-    # 1.0s tolerance for same-second filesystem timestamp granularity
+    metrics_mtime = active_metrics_path.stat().st_mtime
     tolerance_sec = 1.0
     stale_reasons: List[str] = []
 
-    if MODEL_PATH.exists() and MODEL_PATH.stat().st_mtime > metrics_mtime + tolerance_sec:
+    if active_model_path.exists() and active_model_path.stat().st_mtime > metrics_mtime + tolerance_sec:
         stale_reasons.append("best_model.joblib was modified after evaluation_metrics.json")
-    if SCALER_PATH.exists() and SCALER_PATH.stat().st_mtime > metrics_mtime + tolerance_sec:
+    if active_scaler_path.exists() and active_scaler_path.stat().st_mtime > metrics_mtime + tolerance_sec:
         stale_reasons.append("scaler.pkl was modified after evaluation_metrics.json")
     if engineered_exists and DATASET_CSV_PATH.stat().st_mtime > metrics_mtime + tolerance_sec:
         stale_reasons.append("dataset/processed_dataset.csv was updated after evaluation_metrics.json")
@@ -476,10 +445,8 @@ def check_metrics_freshness() -> Dict[str, Any]:
             stale_reasons.append(f"raw dataset '{src.name}' is newer than evaluation_metrics.json")
 
     recorded_raw = metrics.get("raw_source_files")
-    if isinstance(recorded_raw, list) and sorted(recorded_raw) != sorted(raw_names):
-        stale_reasons.append(
-            f"raw dataset files changed ({recorded_raw} -> {raw_names})"
-        )
+    if isinstance(recorded_raw, list) and raw_names and sorted(recorded_raw) != sorted(raw_names):
+        stale_reasons.append(f"raw dataset files changed ({recorded_raw} -> {raw_names})")
 
     is_fresh = len(stale_reasons) == 0
     return {
@@ -491,7 +458,7 @@ def check_metrics_freshness() -> Dict[str, Any]:
             else (
                 "Stale evaluation artifact hidden ("
                 + "; ".join(stale_reasons)
-                + "). Re-run `python backend/scripts/preprocess.py` or click 'Load Dataset & Train Locally' to refresh metrics."
+                + "). Re-run `python ai/preprocess.py` or click 'Load Dataset & Train Locally' to refresh metrics."
             )
         ),
         "metrics": metrics if is_fresh else None,
@@ -501,7 +468,7 @@ def check_metrics_freshness() -> Dict[str, Any]:
 
 
 def get_dataset_summary(auto_load: bool = True) -> Dict[str, Any]:
-    """Returns metadata and class statistics for the locally stored VeReMi dataset."""
+    """Returns metadata and class statistics for `dataset/processed_dataset.csv`."""
     raw_files = [p.name for p in _discover_raw_dataset_sources()]
     if not DATASET_CSV_PATH.exists() and not auto_load:
         return {
@@ -521,7 +488,7 @@ def get_dataset_summary(auto_load: bool = True) -> Dict[str, Any]:
     normal = total - malicious
     return {
         "loaded": True,
-        "dataset_name": "VeReMi Benchmark Dataset (21 Kinematic Features)",
+        "dataset_name": "Kaggle VeReMi Processed Dataset (21 Kinematic Features)",
         "dataset_path": str(DATASET_CSV_PATH),
         "raw_source_files": raw_files,
         "total_rows": total,
@@ -538,7 +505,7 @@ def get_dataset_samples(
     label_filter: str = "all",
     offset: int = 0,
 ) -> Dict[str, Any]:
-    """Returns actual rows from the local VeReMi dataset ready for live XGBoost + XAI testing."""
+    """Returns actual rows from `dataset/processed_dataset.csv` for live XGBoost + XAI testing."""
     df = load_veremi_dataset()
     filtered = df
     lf = (label_filter or "all").strip().lower()
@@ -588,9 +555,9 @@ def train_and_evaluate_local(
     max_rows: int = DEFAULT_MAX_ROWS,
 ) -> Dict[str, Any]:
     """
-    Loads 50,000–100,000+ VeReMi records locally, trains fast histogram XGBoost + StandardScaler
-    on an 80/20 stratified split, saves `best_model.joblib`, `scaler.pkl`, and verified
-    `evaluation_metrics.json`, and returns real held-out performance metrics.
+    Processes `dataset/raw_dataset.csv` -> `dataset/processed_dataset.csv`, trains fast
+    histogram XGBoost + StandardScaler on an 80/20 stratified split, and saves
+    `ai/models/best_model.joblib`, `ai/models/scaler.pkl`, and `ai/models/evaluation_metrics.json`.
     """
     import xgboost as xgb
 
@@ -636,7 +603,7 @@ def train_and_evaluate_local(
     roc_auc = float(roc_auc_score(y_test, probs)) if y_test.nunique() >= 2 else 0.0
     tn, fp, fn, tp = confusion_matrix(y_test, preds, labels=[0, 1]).ravel()
 
-    (BACKEND_DIR / "models").mkdir(parents=True, exist_ok=True)
+    MODELS_DIR.mkdir(parents=True, exist_ok=True)
     joblib.dump(model, MODEL_PATH)
     joblib.dump(scaler, SCALER_PATH)
 

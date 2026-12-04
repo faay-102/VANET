@@ -1,6 +1,6 @@
 from typing import Dict, Optional
-from app.services.xai.feature_interpreter import FeatureInterpreter
-from app.services.xai.config import LIME_MIN_WEIGHT_THRESHOLD
+from ai.config import LIME_MIN_WEIGHT_THRESHOLD
+from ai.xai.feature_interpreter import FeatureInterpreter
 
 XAI_DISCLAIMER = (
     "Note: TreeSHAP and LIME explanations describe how kinematic features influenced "
@@ -14,7 +14,7 @@ class ExplanationGenerator:
     into clear, operator-friendly explanatory sentences naming the vehicle & plate.
     """
 
-    def __init__(self, interpreter: FeatureInterpreter = None):
+    def __init__(self, interpreter: Optional[FeatureInterpreter] = None):
         self.interpreter = interpreter or FeatureInterpreter()
 
     def generate_local_reason(
@@ -37,17 +37,17 @@ class ExplanationGenerator:
                 "No significant anomalies detected by the model."
             )
 
-        # Rank positive contributors pushing the model toward Suspicious / Malicious
-        contributing_factors = []
-        for feature, val in shap_values.items():
-            if val > 0.0:
-                contributing_factors.append((feature, val))
+        contributing_factors = [
+            (feature, val) for feature, val in shap_values.items() if val > 0.0
+        ]
         contributing_factors.sort(key=lambda x: x[1], reverse=True)
 
         if not contributing_factors:
-            for feature, val in lime_values.items():
-                if val > LIME_MIN_WEIGHT_THRESHOLD:
-                    contributing_factors.append((feature, val))
+            contributing_factors = [
+                (feature, val)
+                for feature, val in lime_values.items()
+                if val > LIME_MIN_WEIGHT_THRESHOLD
+            ]
             contributing_factors.sort(key=lambda x: x[1], reverse=True)
 
         top_factors = contributing_factors[:3]

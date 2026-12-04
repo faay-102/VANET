@@ -1,7 +1,9 @@
 import json
 import math
 import os
+import sys
 import uuid
+from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
@@ -9,8 +11,13 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 from typing import Dict, Any, List, Optional
-from app.services.xai.config import MODEL_PATH, BACKEND_DIR
-from app.services.ml.dataset_pipeline import (
+
+_PROJECT_ROOT = str(Path(__file__).resolve().parents[3])
+if _PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, _PROJECT_ROOT)
+
+from ai.config import EVAL_METRICS_PATH, MODEL_PATH, SCALER_PATH, resolve_artifact_path
+from ai.dataset_pipeline import (
     DATASET_CSV_PATH,
     FEATURE_COLUMNS,
     check_metrics_freshness,
@@ -18,16 +25,13 @@ from app.services.ml.dataset_pipeline import (
     get_dataset_summary,
     train_and_evaluate_local,
 )
+from ai.xai.explanation_generator import ExplanationGenerator, XAI_DISCLAIMER
 from app.database.store import ALERTS, MESSAGES, PREDICTIONS, TRUST_SCORES, VEHICLES
 from app.services.event_listener import VANETEventListener
 from app.services.trust_engine import TrustEngine
-from app.services.xai.explanation_generator import ExplanationGenerator, XAI_DISCLAIMER
 from app.routes.websocket import schedule_broadcast
 
 router = APIRouter()
-
-SCALER_PATH = BACKEND_DIR / "models" / "scaler.pkl"
-EVAL_METRICS_PATH = BACKEND_DIR / "models" / "evaluation_metrics.json"
 
 
 class PredictionRequestSchema(BaseModel):
@@ -71,25 +75,28 @@ trust_engine_inst = TrustEngine()
 
 def get_artifacts():
     global model_cache, scaler_cache, tree_explainer_cache
+    active_model_path = resolve_artifact_path("best_model.joblib")
+    active_scaler_path = resolve_artifact_path("scaler.pkl")
+
     if model_cache is None:
-        if not os.path.exists(MODEL_PATH):
+        if not os.path.exists(active_model_path):
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=f"Trained model not found at '{MODEL_PATH}'. Please export 'best_model.joblib'.",
+                detail=f"Trained model not found at '{active_model_path}'. Run `python ai/preprocess.py`.",
             )
         try:
-            model_cache = joblib.load(MODEL_PATH)
+            model_cache = joblib.load(active_model_path)
         except Exception as e:
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail=f"Failed loading model binary: {str(e)}",
             )
 
-    if scaler_cache is None and os.path.exists(SCALER_PATH):
+    if scaler_cache is None and os.path.exists(active_scaler_path):
         try:
-            scaler_cache = joblib.load(SCALER_PATH)
+            scaler_cache = joblib.load(active_scaler_path)
         except Exception as e:
-            print(f"[WARN] Failed loading scaler from '{SCALER_PATH}': {str(e)}")
+            print(f"[WARN] Failed loading scaler from '{active_scaler_path}': {str(e)}")
 
     if tree_explainer_cache is None and model_cache is not None:
         try:
@@ -213,11 +220,11 @@ def get_model_info() -> Dict[str, Any]:
         "metrics_stale_reason": freshness["stale_reason"],
         "verified_metrics": verified_metrics if is_verified else None,
         "metrics_note": (
-            "Loaded from fresh verified local evaluation artifact (backend/models/evaluation_metrics.json)."
+            "Loaded from fresh verified local evaluation artifact (ai/models/evaluation_metrics.json)."
             if is_verified
             else (
                 freshness["stale_reason"]
-                or "No runtime evaluation artifact yet; click 'Load Dataset & Train' or run `python backend/scripts/preprocess.py` to train and verify directly on the VeReMi dataset."
+                or "No runtime evaluation artifact yet; click 'Load Dataset & Train Locally' or run `python ai/preprocess.py` to train and verify."
             )
         ),
         "disclaimer": XAI_DISCLAIMER,

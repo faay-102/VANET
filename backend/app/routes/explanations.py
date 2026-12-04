@@ -1,8 +1,15 @@
+import sys
+from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from typing import Dict, List, Optional
+
+_PROJECT_ROOT = str(Path(__file__).resolve().parents[3])
+if _PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, _PROJECT_ROOT)
+
+from ai.xai.explanation_generator import XAI_DISCLAIMER
 from app.database.store import PREDICTIONS
-from app.services.xai.explanation_generator import XAI_DISCLAIMER
 
 router = APIRouter()
 

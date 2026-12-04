@@ -11,10 +11,12 @@ Run with either:
 import sys
 import os
 
-# Ensure backend root directory is in sys.path
+# Ensure backend root and project root (for top-level `ai/` package) are in sys.path
 backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if backend_dir not in sys.path:
-    sys.path.insert(0, backend_dir)
+project_root = os.path.dirname(backend_dir)
+for _p in (backend_dir, project_root):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 from fastapi.testclient import TestClient
 from app.main import app

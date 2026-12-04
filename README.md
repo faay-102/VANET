@@ -137,6 +137,7 @@ Also available under **`Simulation ▾`** (Desktop) or **`··· → Scenarios`*
 
 | Layer | File Path | What Happens Inside |
 | :--- | :--- | :--- |
+| **AI Modeling & XAI** | `ai/dataset_pipeline.py`<br>`ai/preprocess.py`<br>`ai/verify_ml_model.py`<br>`ai/xai/` | Preprocessing, 21-feature engineering, histogram XGBoost + `StandardScaler` training (`ai/models/`), freshness guard, and TreeSHAP/LIME explanation generators. |
 | **Backend ML & XAI API** | `backend/app/routes/predictions.py`<br>`backend/app/routes/explanations.py` | Serves `/analyze` (21-feature XGBoost, OOD `\|z\| > 6`, exact `trust_score_before` & `trust_delta`), `/model-info` (freshness-checked), `/history`, and TreeSHAP + Local LIME explanations. |
 | **Backend Trust, Crypto & Routing** | `backend/app/routes/trust.py`<br>`backend/app/routes/emergency.py`<br>`backend/app/routes/routing.py` | Configurable 40/30/20/10 trust scoring + time decay, HMAC-SHA256 `VNT1` emergency token issuance/verification, and NetworkX A\*/Dijkstra detour routing. |
 | **Simulation Models** | `frontend/lib/features/simulation/models/simulation_models.dart` | Defines `SimMapPreset` (`smart_traffic_intersection`, `four_way_v2v_chowk`, `four_road_circle`), `SimVehicle`, `ActiveV2VLink`, `SimCollisionMath.obbIntersects`, `LifecycleEventEntry`, `PoliceReport`, and `Rescue1122Alert`. |
@@ -237,16 +238,19 @@ flutter test test/vanet_simulation_test.dart
 
 ```text
 VANET/
+├── ai/                        # Dedicated AI modeling, training & XAI module
+│   ├── config.py              # Central model & XAI configuration
+│   ├── dataset_pipeline.py    # 21-feature engineering, XGBoost trainer & freshness guard
+│   ├── preprocess.py          # Local preprocessing & training CLI (`python ai/preprocess.py`)
+│   ├── verify_ml_model.py     # Model, scaler & TreeSHAP verifier (`python ai/verify_ml_model.py`)
+│   ├── models/                # Trained XGBoost (best_model.joblib), StandardScaler (scaler.pkl) & evaluation_metrics.json
+│   ├── xai/                   # TreeSHAP & Local LIME semantic interpretation & reason generator
+│   └── README.md              # AI modeling & training documentation
 ├── backend/
 │   ├── app/
 │   │   ├── routes/            # FastAPI endpoints (predictions, xai, trust, emergency, routing, simulation, ws)
-│   │   ├── services/
-│   │   │   ├── ml/            # Local ML pipeline & histogram XGBoost trainer
-│   │   │   ├── xai/           # TreeSHAP & Local LIME explanation generator
-│   │   │   └── trust_engine.py# Configurable dynamic trust & exponential time-decay engine
+│   │   ├── services/          # Dynamic trust engine, routing solver (A*/Dijkstra) & event services
 │   │   └── security/          # HMAC-SHA256 VNT1 emergency authentication
-│   ├── models/                # Trained XGBoost (best_model.joblib), StandardScaler (scaler.pkl) & evaluation_metrics.json
-│   ├── scripts/               # Local preprocessing & model verification scripts
 │   └── tests/                 # Pytest backend integration test suite
 ├── frontend/
 │   ├── lib/

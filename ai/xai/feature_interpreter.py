@@ -24,7 +24,6 @@ FEATURE_SEMANTIC_MAP: Dict[str, str] = {
     "spd_y1": "Initial BSM reported Y velocity",
     "spd_x2": "Current BSM reported X velocity",
     "spd_y2": "Current BSM reported Y velocity",
-
     # Legacy / Mock features support
     "speed": "Reported vehicle velocity",
     "acceleration": "Reported acceleration",
@@ -46,23 +45,20 @@ FEATURE_SEMANTIC_MAP: Dict[str, str] = {
     "message_frequency_anomaly": "Unusual communication frequency",
     "acceleration_anomaly": "Abnormal acceleration pattern",
     "trajectory_deviation": "Suspicious movement trajectory",
-    "communication_behavior_score": "Communication transmission density score"
+    "communication_behavior_score": "Communication transmission density score",
 }
+
 
 class FeatureInterpreter:
     """
-    Translates raw database feature codes and variables 
-    into semantically rich, operator-readable descriptions.
+    Translates raw kinematic feature identifiers into clear, operator-readable descriptions.
     """
+
     def __init__(self, semantic_map: Dict[str, str] = FEATURE_SEMANTIC_MAP):
         self.semantic_map = semantic_map
 
     def interpret(self, feature_name: str) -> str:
-        """
-        Retrieves human-readable description for a raw feature column name.
-        """
         return self.semantic_map.get(feature_name, f"Feature ({feature_name})")
 
     def interpret_feature_name(self, feature_name: str) -> str:
-        """Alias for interpret to ensure backwards and forwards compatibility."""
         return self.interpret(feature_name)

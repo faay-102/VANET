@@ -1,59 +1,75 @@
 """
-Standalone ML Pipeline Verification & Evaluation Script (Phase 3).
+TRAFFIX AI — Standalone Model, Scaler & TreeSHAP Verification Script.
 
-Inspects backend/models/best_model.joblib and backend/models/scaler.pkl,
-verifies exact 21-feature VeReMi ordering, live inference, TreeSHAP, LIME,
-and OOD detection. If a VeReMi CSV dataset is provided, computes real
-held-out test metrics and saves backend/models/evaluation_metrics.json.
+Inspects `ai/models/best_model.joblib` and `ai/models/scaler.pkl`, verifies exact
+21-feature kinematic ordering, runs live in-distribution Normal vs Attack inference,
+validates TreeSHAP attributions, and optionally evaluates against a CSV dataset.
 
 Usage:
-  python backend/scripts/verify_ml_model.py
-  python backend/scripts/verify_ml_model.py --dataset dataset/processed_dataset.csv
+  python ai/verify_ml_model.py
+  python ai/verify_ml_model.py --dataset dataset/processed_dataset.csv
 """
 
 import argparse
 import json
 import os
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
+
 import joblib
 import numpy as np
 import pandas as pd
 
-BACKEND_DIR = Path(__file__).resolve().parents[1]
-if str(BACKEND_DIR) not in sys.path:
-    sys.path.insert(0, str(BACKEND_DIR))
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
-from app.routes.predictions import FEATURE_COLUMNS, MODEL_PATH, SCALER_PATH, EVAL_METRICS_PATH
+from ai.config import EVAL_METRICS_PATH, resolve_artifact_path
+from ai.dataset_pipeline import (
+    DATASET_CSV_PATH,
+    FEATURE_COLUMNS,
+    _discover_raw_dataset_sources,
+    load_veremi_dataset,
+)
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Verify XGBoost + StandardScaler + TreeSHAP/LIME pipeline")
-    parser.add_argument("--dataset", type=str, default=None, help="Optional path to VeReMi 21-feature CSV")
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Verify XGBoost + StandardScaler + TreeSHAP/LIME pipeline in ai/models/."
+    )
+    parser.add_argument(
+        "--dataset",
+        type=str,
+        default=None,
+        help="Optional path to processed_dataset.csv or raw_dataset.csv for held-out evaluation.",
+    )
     args = parser.parse_args()
 
-    print("=== SAHIWAL SMART VANET: ML VERIFICATION ===")
-    if not os.path.exists(MODEL_PATH):
-        print(f"[FAIL] Missing model artifact: {MODEL_PATH}")
+    model_path = resolve_artifact_path("best_model.joblib")
+    scaler_path = resolve_artifact_path("scaler.pkl")
+
+    print("=== TRAFFIX AI: MODEL & XAI VERIFICATION ===")
+    if not os.path.exists(model_path):
+        print(f"[FAIL] Missing model artifact: {model_path}")
         sys.exit(1)
-    if not os.path.exists(SCALER_PATH):
-        print(f"[FAIL] Missing scaler artifact: {SCALER_PATH}")
+    if not os.path.exists(scaler_path):
+        print(f"[FAIL] Missing scaler artifact: {scaler_path}")
         sys.exit(1)
 
-    model = joblib.load(MODEL_PATH)
-    scaler = joblib.load(SCALER_PATH)
-    print(f"[OK] Loaded model:  {model.__class__.__name__} ({MODEL_PATH})")
-    print(f"[OK] Loaded scaler: {scaler.__class__.__name__} ({SCALER_PATH})")
+    model = joblib.load(model_path)
+    scaler = joblib.load(scaler_path)
+    print(f"[OK] Loaded model:  {model.__class__.__name__} ({model_path})")
+    print(f"[OK] Loaded scaler: {scaler.__class__.__name__} ({scaler_path})")
 
-    # Verify 21-feature alignment
     scaler_n = getattr(scaler, "n_features_in_", len(FEATURE_COLUMNS))
     assert scaler_n == 21, f"Scaler expects {scaler_n} features, expected 21!"
     if hasattr(model, "feature_names_in_"):
         model_cols = list(model.feature_names_in_)
         assert model_cols == FEATURE_COLUMNS, f"Feature order mismatch: {model_cols}"
-        print("[OK] Model feature_names_in_ matches exact 21-feature VeReMi pipeline order.")
+        print("[OK] Model feature_names_in_ matches exact 21-feature kinematic order.")
     else:
-        print(f"[OK] Scaler verified for {scaler_n} VeReMi kinematic features.")
+        print(f"[OK] Scaler verified for {scaler_n} kinematic features.")
 
     # Verify live inference on in-distribution Kaggle VeReMi Normal vs Attack samples
     normal_sample = {
@@ -93,7 +109,7 @@ def main():
     except Exception as e:
         print(f"[WARN] TreeSHAP check failed: {e}")
 
-    # Optional real held-out evaluation if dataset CSV/ZIP is provided (supports raw Kaggle/Zenodo/GitHub CSVs!)
+    # Optional held-out evaluation if dataset CSV is supplied
     if args.dataset and os.path.exists(args.dataset):
         from sklearn.metrics import (
             accuracy_score,
@@ -103,20 +119,14 @@ def main():
             recall_score,
             roc_auc_score,
         )
-        from datetime import datetime, timezone
-        from pathlib import Path
         from sklearn.model_selection import train_test_split
-        from app.services.ml.dataset_pipeline import (
-            DATASET_CSV_PATH,
-            _discover_raw_dataset_sources,
-            load_veremi_dataset,
-        )
 
         src_arg = Path(args.dataset)
         if src_arg.resolve() == DATASET_CSV_PATH.resolve():
             df_all = load_veremi_dataset()
         else:
             df_all = load_veremi_dataset(source_path=args.dataset)
+
         X = df_all[FEATURE_COLUMNS]
         y = df_all["is_malicious"]
         strat = y if (y.nunique() >= 2 and int(y.value_counts().min()) >= 2) else None
@@ -143,6 +153,7 @@ def main():
             "raw_source_files": [p.name for p in _discover_raw_dataset_sources()],
             "evaluated_at_utc": datetime.now(timezone.utc).isoformat(),
         }
+        EVAL_METRICS_PATH.parent.mkdir(parents=True, exist_ok=True)
         with open(EVAL_METRICS_PATH, "w", encoding="utf-8") as f:
             json.dump(metrics, f, indent=2)
         print(f"[OK] Saved verified held-out metrics to {EVAL_METRICS_PATH}: {metrics}")

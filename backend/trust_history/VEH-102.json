@@ -6,9 +6,13 @@
     1,
     1,
     1,
+    1,
+    1,
     1
   ],
   "attack_history": [
+    "Position Spoofing (EventualStop)",
+    "Position Spoofing (EventualStop)",
     "Position Spoofing (EventualStop)",
     "Position Spoofing (EventualStop)",
     "Position Spoofing (EventualStop)",
@@ -40,6 +44,14 @@
     {
       "attack_type": "Position Spoofing (EventualStop)",
       "timestamp": "2026-12-04T02:50:01.711721+00:00"
+    },
+    {
+      "attack_type": "Position Spoofing (EventualStop)",
+      "timestamp": "2026-12-04T06:03:35.019495+00:00"
+    },
+    {
+      "attack_type": "Position Spoofing (EventualStop)",
+      "timestamp": "2026-12-04T06:03:35.092981+00:00"
     }
   ],
   "trust_history": [
@@ -48,7 +60,9 @@
     44.96,
     53.48,
     40.37,
-    52.1
+    52.1,
+    44.61,
+    53.38
   ],
   "audit_log": [
     {
@@ -206,9 +220,107 @@
         "xai_confidence": 0.1
       },
       "reason": "Uncertain/borderline anomaly (Position Spoofing (EventualStop), 99.9% conf). Capped cautious penalty applied (+11.7) to avoid over-penalization."
+    },
+    {
+      "id": "c13edb6d-0cef-49ae-8e20-fbee0f311766",
+      "timestamp": "2026-12-04T06:03:35.019089+00:00",
+      "previous_score": 52.1,
+      "current_score": 44.61,
+      "delta": -7.49,
+      "trust_status": "Suspicious",
+      "risk_class": "Malicious",
+      "attack_type": "Position Spoofing (EventualStop)",
+      "confidence": 99.9,
+      "is_uncertain": false,
+      "time_decay_factor": 0.0,
+      "factors": {
+        "direct_observation": 25.96,
+        "historical_behavior": 14.14,
+        "communication_consistency": 100.0,
+        "xai_confidence": 99.86
+      },
+      "weights": {
+        "direct_observation": 0.4,
+        "historical_behavior": 0.3,
+        "communication_consistency": 0.2,
+        "xai_confidence": 0.1
+      },
+      "reason": "Confirmed malicious behavior (Position Spoofing (EventualStop), HIGH severity, 99.9% conf). Trust delta -7.5."
+    },
+    {
+      "id": "2b1347a7-da34-4d89-be47-92dcf4abc19b",
+      "timestamp": "2026-12-04T06:03:35.092564+00:00",
+      "previous_score": 44.61,
+      "current_score": 53.38,
+      "delta": 8.77,
+      "trust_status": "Suspicious",
+      "risk_class": "Malicious",
+      "attack_type": "Position Spoofing (EventualStop)",
+      "confidence": 99.9,
+      "is_uncertain": true,
+      "time_decay_factor": 0.143,
+      "factors": {
+        "direct_observation": 32.53,
+        "historical_behavior": 34.61,
+        "communication_consistency": 100.0,
+        "xai_confidence": 99.81
+      },
+      "weights": {
+        "direct_observation": 0.4,
+        "historical_behavior": 0.3,
+        "communication_consistency": 0.2,
+        "xai_confidence": 0.1
+      },
+      "reason": "Uncertain/borderline anomaly (Position Spoofing (EventualStop), 99.9% conf). Capped cautious penalty applied (+8.8) to avoid over-penalization."
     }
   ],
   "message_history": [
+    {
+      "pos_x1": 780.0,
+      "pos_y1": 410.0,
+      "spd_x1": 8.17,
+      "spd_y1": -2.05,
+      "pos_x2": 780.0,
+      "pos_y2": 410.0,
+      "spd_x2": 10.08,
+      "spd_y2": -2.46,
+      "speed_mag1": 8.42,
+      "speed_mag2": 10.38,
+      "delta_t": 1.0,
+      "delta_pos_x": 0.0,
+      "delta_pos_y": 0.0,
+      "delta_pos_magnitude": 0.0,
+      "delta_spd_x": 1.91,
+      "delta_spd_y": -0.4,
+      "delta_spd_magnitude": 1.95,
+      "acceleration_magnitude": 1.95,
+      "heading_angle1": -0.24,
+      "heading_angle2": -0.23,
+      "pos_residual": 8.42
+    },
+    {
+      "pos_x1": 780.0,
+      "pos_y1": 410.0,
+      "spd_x1": 8.17,
+      "spd_y1": -2.05,
+      "pos_x2": 780.0,
+      "pos_y2": 410.0,
+      "spd_x2": 10.08,
+      "spd_y2": -2.46,
+      "speed_mag1": 8.42,
+      "speed_mag2": 10.38,
+      "delta_t": 1.0,
+      "delta_pos_x": 0.0,
+      "delta_pos_y": 0.0,
+      "delta_pos_magnitude": 0.0,
+      "delta_spd_x": 1.91,
+      "delta_spd_y": -0.4,
+      "delta_spd_magnitude": 1.95,
+      "acceleration_magnitude": 99999.0,
+      "heading_angle1": -0.24,
+      "heading_angle2": -0.23,
+      "pos_residual": 99999.0
+    },
     {
       "pos_x1": 780.0,
       "pos_y1": 410.0,

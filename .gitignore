@@ -76,3 +76,5 @@ Thumbs.db
 backend/trust_history/SMOKE_*
 backend/trust_history/TEST_*
 backend/models/*backup*
+ai/models/*backup*
+ai/reports/

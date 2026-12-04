@@ -695,7 +695,7 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
             ? Map<String, dynamic>.from(_modelInfo!['verified_metrics'] as Map)
             : null;
     final String metricsNote = _modelInfo?['metrics_note']?.toString() ??
-        'Unverified accuracy/ROC-AUC claims are hidden until verified against an evaluation artifact (backend/models/evaluation_metrics.json).';
+        'Unverified accuracy/ROC-AUC claims are hidden until verified against an evaluation artifact (ai/models/evaluation_metrics.json).';
 
     return Container(
       padding: const EdgeInsets.all(18),

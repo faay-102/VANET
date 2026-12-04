@@ -1,5 +1,12 @@
+import sys
+from pathlib import Path
 import uvicorn
 from fastapi import FastAPI
+
+# Ensure top-level `ai/` package is importable when running from `backend/`
+_PROJECT_ROOT = str(Path(__file__).resolve().parents[2])
+if _PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, _PROJECT_ROOT)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
