@@ -22,7 +22,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   void initState() {
     super.initState();
     final authState = ref.read(authProvider);
-    final bool isAdmin = (authState.role?.toLowerCase() == 'admin') ||
+    final bool isAdmin = (authState.role.toLowerCase() == 'admin') ||
         (authState.email?.startsWith('admin') ?? false);
     final storedName = ref.read(profileNameProvider);
     final initialName = isAdmin

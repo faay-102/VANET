@@ -19,12 +19,13 @@ class AIDetectionScreen extends ConsumerWidget {
     final explanation = state.explanations[id] ??
         ExplanationModel(
           vehicleId: id,
-          prediction: 'Normal',
-          confidence: 99.8,
+          prediction: 'Pending',
+          confidence: 0.0,
           modelName: 'XGBoost Telemetry Classifier',
-          attackType: 'None (Consistent Behaviors)',
+          attackType: 'None (No live inference run yet)',
           severity: 'Low',
-          humanReason: 'All kinematic features verify spatial-temporal consistency constraints with nearby vehicles.',
+          humanReason:
+              'Run live XGBoost inference in the AI Model Lab or trigger a vehicle analysis to view real TreeSHAP & LIME attributions.',
           shapValues: const {},
           limeValues: const {},
         );

@@ -70,7 +70,7 @@ class ProfileScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final authState = ref.watch(authProvider);
-    final bool isAdmin = (authState.role?.toLowerCase() == 'admin') ||
+    final bool isAdmin = (authState.role.toLowerCase() == 'admin') ||
         (authState.email?.startsWith('admin') ?? false);
     final String email = authState.email ??
         (isAdmin ? ref.watch(profileEmailProvider) : 'driver@vanet.com');

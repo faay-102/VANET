@@ -61,14 +61,14 @@ class _DriverXAIScreenState extends ConsumerState<DriverXAIScreen> {
     final plate = _resolvePlate();
     final Map<String, dynamic> features;
     if (scenarioIndex == 0) {
-      // Position Spoofing (VeReMi Attack 16: EventualStop)
+      // Position Spoofing (EventualStop — calibrated to Kaggle VeReMi [0, 1500] coordinates)
       features = {
-        "pos_x1": 2328.19,
-        "pos_y1": 5564.23,
+        "pos_x1": 780.0,
+        "pos_y1": 410.0,
         "spd_x1": 8.17,
         "spd_y1": -2.05,
-        "pos_x2": 2328.19,
-        "pos_y2": 5564.23,
+        "pos_x2": 780.0,
+        "pos_y2": 410.0,
         "spd_x2": 10.08,
         "spd_y2": -2.46,
         "speed_mag1": 8.42,
@@ -88,12 +88,12 @@ class _DriverXAIScreenState extends ConsumerState<DriverXAIScreen> {
     } else if (scenarioIndex == 1) {
       // Speed Manipulation / Impossible Acceleration
       features = {
-        "pos_x1": 1020.0,
-        "pos_y1": 2040.0,
+        "pos_x1": 720.0,
+        "pos_y1": 520.0,
         "spd_x1": 12.0,
         "spd_y1": 0.0,
-        "pos_x2": 1032.0,
-        "pos_y2": 2040.0,
+        "pos_x2": 732.0,
+        "pos_y2": 520.0,
         "spd_x2": 42.0,
         "spd_y2": 0.0,
         "speed_mag1": 12.0,
@@ -113,12 +113,12 @@ class _DriverXAIScreenState extends ConsumerState<DriverXAIScreen> {
     } else if (scenarioIndex == 2) {
       // Borderline Inconsistent Movement (Suspicious)
       features = {
-        "pos_x1": 1200.0,
-        "pos_y1": 2100.0,
+        "pos_x1": 650.0,
+        "pos_y1": 600.0,
         "spd_x1": 12.0,
         "spd_y1": 0.0,
-        "pos_x2": 1209.5,
-        "pos_y2": 2100.0,
+        "pos_x2": 659.5,
+        "pos_y2": 600.0,
         "spd_x2": 18.0,
         "spd_y2": 0.0,
         "speed_mag1": 12.0,
@@ -136,29 +136,29 @@ class _DriverXAIScreenState extends ConsumerState<DriverXAIScreen> {
         "pos_residual": 3.8,
       };
     } else {
-      // Normal Compliant Sahiwal Vehicle
+      // Normal Compliant Sahiwal Vehicle (authentic Kaggle VeReMi kinematics)
       features = {
-        "pos_x1": 1200.0,
-        "pos_y1": 2100.0,
-        "spd_x1": 14.0,
-        "spd_y1": 0.0,
-        "pos_x2": 1214.0,
-        "pos_y2": 2100.0,
-        "spd_x2": 14.1,
-        "spd_y2": 0.0,
-        "speed_mag1": 14.0,
-        "speed_mag2": 14.1,
+        "pos_x1": 784.48,
+        "pos_y1": 405.12,
+        "spd_x1": 13.20,
+        "spd_y1": 4.60,
+        "pos_x2": 797.61,
+        "pos_y2": 409.72,
+        "spd_x2": 13.17,
+        "spd_y2": 4.59,
+        "speed_mag1": 13.98,
+        "speed_mag2": 13.95,
         "delta_t": 1.0,
-        "delta_pos_x": 14.0,
-        "delta_pos_y": 0.0,
-        "delta_pos_magnitude": 14.0,
-        "delta_spd_x": 0.1,
-        "delta_spd_y": 0.0,
-        "delta_spd_magnitude": 0.1,
-        "acceleration_magnitude": 0.1,
-        "heading_angle1": 0.0,
-        "heading_angle2": 0.0,
-        "pos_residual": 0.05,
+        "delta_pos_x": 13.13,
+        "delta_pos_y": 4.60,
+        "delta_pos_magnitude": 13.91,
+        "delta_spd_x": -0.03,
+        "delta_spd_y": -0.01,
+        "delta_spd_magnitude": 0.034,
+        "acceleration_magnitude": 0.034,
+        "heading_angle1": 0.335,
+        "heading_angle2": 0.336,
+        "pos_residual": 0.076,
       };
     }
 

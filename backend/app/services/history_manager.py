@@ -1,7 +1,7 @@
 import os
 import json
 import numpy as np
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, Any, Optional
 from app.core.logging import logger
 from app.services.trust_config import TRUST_HISTORY_DIR
@@ -72,7 +72,7 @@ class VehicleHistoryManager:
         Appends a new timestamped telemetry & auditable trust record to the history log.
         """
         history = self.load_history(vehicle_id)
-        now_iso = datetime.utcnow().isoformat()
+        now_iso = datetime.now(timezone.utc).isoformat()
 
         history["prediction_history"].append(prediction)
         history["attack_history"].append(attack_type)

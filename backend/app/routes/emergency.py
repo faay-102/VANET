@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 from typing import Dict, Any, Optional
@@ -65,7 +65,7 @@ def register_emergency_vehicle(payload: EmergencyVehicleRegisterSchema):
     record = payload.model_dump()
     record["authorization_id"] = signed_token
     record["credential_issuer"] = claims["iss"]
-    record["credential_expires_at"] = datetime.utcfromtimestamp(claims["exp"]).isoformat()
+    record["credential_expires_at"] = datetime.fromtimestamp(claims["exp"], timezone.utc).isoformat()
     EMERGENCY_VEHICLES[payload.vehicle_id] = record
     return {
         "message": "Emergency vehicle registered and cryptographic credential issued.",
@@ -98,8 +98,8 @@ def issue_emergency_token(payload: IssueTokenPayload) -> Dict[str, Any]:
         "emergency_type": payload.emergency_type,
         "signed_token": token,
         "issuer": claims["iss"],
-        "issued_at": datetime.utcfromtimestamp(claims["iat"]).isoformat(),
-        "expires_at": datetime.utcfromtimestamp(claims["exp"]).isoformat(),
+        "issued_at": datetime.fromtimestamp(claims["iat"], timezone.utc).isoformat(),
+        "expires_at": datetime.fromtimestamp(claims["exp"], timezone.utc).isoformat(),
     }
 
 

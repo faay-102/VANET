@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, Any, Optional
 from app.core.logging import logger
 from app.services.history_manager import VehicleHistoryManager
@@ -147,7 +147,7 @@ class TrustEngine:
                 f"Time-decayed trust reward applied ({delta:+.1f})."
             )
 
-        now_iso = datetime.utcnow().isoformat()
+        now_iso = datetime.now(timezone.utc).isoformat()
         factors = {
             "direct_observation": direct_trust,
             "historical_behavior": historical_trust,

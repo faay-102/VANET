@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional, Tuple
 from app.services.trust_config import (
     TRUST_MIN,
@@ -67,7 +67,7 @@ class TrustCalculator:
         if previous_trust is None:
             return INITIAL_TRUST, 1.0
 
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
 
         # Compute time-decayed weight of past attack events
         decayed_attack_sum = 0.0
@@ -81,7 +81,10 @@ class TrustCalculator:
                 ts_str = evt.get("timestamp")
                 if ts_str:
                     try:
-                        age_sec = max(0.0, (now - datetime.fromisoformat(ts_str)).total_seconds())
+                        parsed_ts = datetime.fromisoformat(ts_str)
+                        if parsed_ts.tzinfo is None:
+                            parsed_ts = parsed_ts.replace(tzinfo=timezone.utc)
+                        age_sec = max(0.0, (now - parsed_ts).total_seconds())
                     except Exception:
                         age_sec = 0.0
                 w = TrustRulesEngine.calculate_time_decay_weight(

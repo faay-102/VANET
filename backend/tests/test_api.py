@@ -88,8 +88,8 @@ def test_prediction_analyze():
         "vehicle_id": "VEH-102",
         "license_plate": "SLW-2045",
         "features": {
-            "pos_x1": 2328.19, "pos_y1": 5564.23, "spd_x1": 8.17, "spd_y1": -2.05,
-            "pos_x2": 2328.19, "pos_y2": 5564.23, "spd_x2": 10.08, "spd_y2": -2.46,
+            "pos_x1": 780.0, "pos_y1": 410.0, "spd_x1": 8.17, "spd_y1": -2.05,
+            "pos_x2": 780.0, "pos_y2": 410.0, "spd_x2": 10.08, "spd_y2": -2.46,
             "speed_mag1": 8.42, "speed_mag2": 10.38, "delta_t": 1.0,
             "delta_pos_x": 0.0, "delta_pos_y": 0.0, "delta_pos_magnitude": 0.0,
             "delta_spd_x": 1.91, "delta_spd_y": -0.40, "delta_spd_magnitude": 1.95,
@@ -148,8 +148,8 @@ def test_xai_explanation():
         "vehicle_id": "TEST_VEH_MASTER_01",
         "license_plate": "SLW-1001",
         "features": {
-            "pos_x1": 2328.19, "pos_y1": 5564.23, "spd_x1": 8.17, "spd_y1": -2.05,
-            "pos_x2": 2328.19, "pos_y2": 5564.23, "spd_x2": 10.08, "spd_y2": -2.46,
+            "pos_x1": 780.0, "pos_y1": 410.0, "spd_x1": 8.17, "spd_y1": -2.05,
+            "pos_x2": 780.0, "pos_y2": 410.0, "spd_x2": 10.08, "spd_y2": -2.46,
             "speed_mag1": 8.42, "speed_mag2": 10.38, "delta_t": 1.0,
             "delta_pos_x": 0.0, "delta_pos_y": 0.0, "delta_pos_magnitude": 0.0,
             "delta_spd_x": 1.91, "delta_spd_y": -0.40, "delta_spd_magnitude": 1.95,

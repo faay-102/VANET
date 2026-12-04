@@ -4,7 +4,7 @@ Provides live backing data for REST API endpoints, routing, police dispatch, and
 Origin Reference: Mission Chowk, Sahiwal (30.6682 N, 73.1114 E)
 """
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 # Centralized in-memory fleet store (Sahiwal, Punjab, Pakistan)
 VEHICLES = {
@@ -25,7 +25,7 @@ VEHICLES = {
         "status": "ACTIVE",
         "attack_type": "None",
         "is_emergency": False,
-        "last_activity": datetime.utcnow().isoformat()
+        "last_activity": datetime.now(timezone.utc).isoformat()
     },
     "VEH_203": {
         "vehicle_id": "VEH_203",
@@ -44,7 +44,7 @@ VEHICLES = {
         "status": "FLAGGED",
         "attack_type": "Speed Anomaly",
         "is_emergency": False,
-        "last_activity": datetime.utcnow().isoformat()
+        "last_activity": datetime.now(timezone.utc).isoformat()
     },
     "VEH_305": {
         "vehicle_id": "VEH_305",
@@ -63,7 +63,7 @@ VEHICLES = {
         "status": "PENALIZED",
         "attack_type": "False Position Telemetry",
         "is_emergency": False,
-        "last_activity": datetime.utcnow().isoformat()
+        "last_activity": datetime.now(timezone.utc).isoformat()
     },
     "AMB_404": {
         "vehicle_id": "AMB_404",
@@ -83,7 +83,7 @@ VEHICLES = {
         "attack_type": "None",
         "is_emergency": True,
         "authorization_id": "AUTH_EMERGENCY_AMBULANCE_AMB_404",
-        "last_activity": datetime.utcnow().isoformat()
+        "last_activity": datetime.now(timezone.utc).isoformat()
     },
     "VEH_509": {
         "vehicle_id": "VEH_509",
@@ -103,7 +103,7 @@ VEHICLES = {
         "attack_type": "Fake Emergency Claim",
         "is_emergency": True,
         "authorization_id": "INVALID_UNVERIFIED_TOKEN",
-        "last_activity": datetime.utcnow().isoformat()
+        "last_activity": datetime.now(timezone.utc).isoformat()
     },
     "POLICE_601": {
         "vehicle_id": "POLICE_601",
@@ -123,7 +123,7 @@ VEHICLES = {
         "attack_type": "None",
         "is_emergency": True,
         "authorization_id": "AUTH_EMERGENCY_POLICE_601",
-        "last_activity": datetime.utcnow().isoformat()
+        "last_activity": datetime.now(timezone.utc).isoformat()
     }
 }
 
@@ -208,10 +208,10 @@ ALERTS = [
         "id": "A-001",
         "category": "Security",
         "title": "Malicious Vehicle Roaming in Sahiwal (Plate SLW-7745)",
-        "subtitle": "VeReMi Attack 16 signature matched near COMSATS / Stadium Chowk",
+        "subtitle": "VeReMi kinematic anomaly signature matched near COMSATS / Stadium Chowk",
         "vehicle_id": "VEH_305",
         "severity": "High",
-        "timestamp": datetime.utcnow().isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
         "is_read": False,
         "metadata": {"attack_type": "False Position Telemetry", "license_plate": "SLW-7745", "area": "COMSATS / Stadium Chowk"}
     },
@@ -222,7 +222,7 @@ ALERTS = [
         "subtitle": "Dijkstra/A* Sahiwal detour recommended via Stadium Rd → High Street → DHQ Hospital",
         "vehicle_id": "GLOBAL",
         "severity": "Medium",
-        "timestamp": datetime.utcnow().isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
         "is_read": False,
         "metadata": {"affected_roads": ["ROAD_BC"], "road_name": "Farid Town Road"}
     },
@@ -233,7 +233,7 @@ ALERTS = [
         "subtitle": "Unverified siren token rejected near Pull Bazar Crossing, Sahiwal",
         "vehicle_id": "VEH_509",
         "severity": "Critical",
-        "timestamp": datetime.utcnow().isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
         "is_read": False,
         "metadata": {"token": "INVALID_UNVERIFIED_TOKEN", "license_plate": "SLW-5099"}
     }

@@ -1,0 +1,24 @@
+{
+  "Accuracy": "97.20%",
+  "Precision": "99.86%",
+  "Recall": "93.25%",
+  "F1-Score": "96.44%",
+  "ROC-AUC": "0.9776",
+  "train_samples": 80000,
+  "test_samples": 20000,
+  "total_dataset_rows": 100000,
+  "train_time_sec": 1.46,
+  "inference_ms_per_sample": 0.0028,
+  "confusion_matrix": {
+    "tn": 11865,
+    "fp": 11,
+    "fn": 548,
+    "tp": 7576
+  },
+  "dataset_source": "C:\\Users\\Hp\\OneDrive\\Desktop\\VANET\\dataset\\veremi_dataset.csv",
+  "engineered_dataset_path": "C:\\Users\\Hp\\OneDrive\\Desktop\\VANET\\dataset\\veremi_dataset.csv",
+  "raw_source_files": [
+    "veremi_extension_simple.csv"
+  ],
+  "trained_at_utc": "2026-12-04T02:15:29.217927+00:00"
+}

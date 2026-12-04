@@ -1,6 +1,6 @@
 from typing import List, Dict, Any, Optional
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from app.services.firebase_service import FirebaseNotificationService
 from app.services.notification_templates import NotificationTemplates
 from app.database.store import ALERTS # We can use database/in-memory store for saving notification history
@@ -24,7 +24,7 @@ class NotificationManager:
             if record["token"] == token:
                 record["user_id"] = user_id
                 record["platform"] = platform
-                record["updated_at"] = datetime.utcnow().isoformat()
+                record["updated_at"] = datetime.now(timezone.utc).isoformat()
                 return record
 
         new_record = {
@@ -32,7 +32,7 @@ class NotificationManager:
             "user_id": user_id,
             "token": token,
             "platform": platform,
-            "created_at": datetime.utcnow().isoformat()
+            "created_at": datetime.now(timezone.utc).isoformat()
         }
         DEVICE_TOKENS.append(new_record)
         return new_record
@@ -60,7 +60,7 @@ class NotificationManager:
             "notification_type": notification_type,
             "priority": priority,
             "is_read": False,
-            "created_at": datetime.utcnow().isoformat()
+            "created_at": datetime.now(timezone.utc).isoformat()
         }
         NOTIFICATION_HISTORY.append(record)
         return record

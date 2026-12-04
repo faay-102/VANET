@@ -1,0 +1,124 @@
+{
+  "vehicle_id": "ROG_FAKE_AMB",
+  "prediction_history": [
+    1,
+    1,
+    1
+  ],
+  "attack_history": [
+    "fake_emergency",
+    "fake_emergency",
+    "fake_emergency"
+  ],
+  "attack_events": [
+    {
+      "attack_type": "fake_emergency",
+      "timestamp": "2026-12-04T02:33:15.792008"
+    },
+    {
+      "attack_type": "fake_emergency",
+      "timestamp": "2026-12-04T02:46:11.746568"
+    },
+    {
+      "attack_type": "fake_emergency",
+      "timestamp": "2026-12-04T02:50:01.993539+00:00"
+    }
+  ],
+  "trust_history": [
+    47.25,
+    32.92,
+    32.92
+  ],
+  "audit_log": [
+    {
+      "id": "46685f8a-9503-46c0-be7b-b9542b9278b4",
+      "timestamp": "2026-12-04T02:33:15.791810",
+      "previous_score": 100.0,
+      "current_score": 47.25,
+      "delta": -52.75,
+      "trust_status": "Suspicious",
+      "risk_class": "Malicious",
+      "attack_type": "fake_emergency",
+      "confidence": 95.0,
+      "is_uncertain": false,
+      "time_decay_factor": 1.0,
+      "factors": {
+        "direct_observation": 52.5,
+        "historical_behavior": 47.75,
+        "communication_consistency": 50.0,
+        "xai_confidence": 19.25
+      },
+      "weights": {
+        "direct_observation": 0.4,
+        "historical_behavior": 0.3,
+        "communication_consistency": 0.2,
+        "xai_confidence": 0.1
+      },
+      "reason": "Confirmed malicious behavior (fake_emergency, CRITICAL severity, 95.0% conf). Trust delta -52.8."
+    },
+    {
+      "id": "eac37bf3-cf92-47b2-970b-253b2bf134cc",
+      "timestamp": "2026-12-04T02:46:11.745733",
+      "previous_score": 47.25,
+      "current_score": 32.92,
+      "delta": -14.33,
+      "trust_status": "Untrusted",
+      "risk_class": "Malicious",
+      "attack_type": "fake_emergency",
+      "confidence": 95.0,
+      "is_uncertain": false,
+      "time_decay_factor": 0.166,
+      "factors": {
+        "direct_observation": 52.5,
+        "historical_behavior": 0.0,
+        "communication_consistency": 50.0,
+        "xai_confidence": 19.25
+      },
+      "weights": {
+        "direct_observation": 0.4,
+        "historical_behavior": 0.3,
+        "communication_consistency": 0.2,
+        "xai_confidence": 0.1
+      },
+      "reason": "Confirmed malicious behavior (fake_emergency, CRITICAL severity, 95.0% conf). Trust delta -14.3."
+    },
+    {
+      "id": "125a9976-8c29-4518-b8d6-23f2603bcf34",
+      "timestamp": "2026-12-04T02:50:01.992384+00:00",
+      "previous_score": 32.92,
+      "current_score": 32.92,
+      "delta": 0.0,
+      "trust_status": "Untrusted",
+      "risk_class": "Malicious",
+      "attack_type": "fake_emergency",
+      "confidence": 95.0,
+      "is_uncertain": false,
+      "time_decay_factor": 0.343,
+      "factors": {
+        "direct_observation": 52.5,
+        "historical_behavior": 0.0,
+        "communication_consistency": 50.0,
+        "xai_confidence": 19.25
+      },
+      "weights": {
+        "direct_observation": 0.4,
+        "historical_behavior": 0.3,
+        "communication_consistency": 0.2,
+        "xai_confidence": 0.1
+      },
+      "reason": "Confirmed malicious behavior (fake_emergency, CRITICAL severity, 95.0% conf). Trust delta +0.0."
+    }
+  ],
+  "message_history": [
+    {
+      "communication_behavior_score": 5.0
+    },
+    {
+      "communication_behavior_score": 5.0
+    },
+    {
+      "communication_behavior_score": 5.0
+    }
+  ],
+  "normal_run_duration": 0
+}

@@ -1,7 +1,7 @@
 import time
 import sys
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
 import networkx as nx
 from app.services.routing.graph_builder import VANETGraphBuilder
@@ -147,7 +147,7 @@ class RouteOptimizer:
                 "distance_km": 0.0,
                 "eta": 0.0,
                 "reason": "No viable route exists. All connection segments blocked.",
-                "timestamp": datetime.utcnow().isoformat(),
+                "timestamp": datetime.now(timezone.utc).isoformat(),
                 "comparison": {},
             }
 
@@ -227,6 +227,6 @@ class RouteOptimizer:
             "alternatives": ranked_alts,
             "eta": eta,
             "reason": reason,
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
             "comparison": comparison_record,
         }

@@ -1,9 +1,9 @@
 """
-TRAFFIX — Local VeReMi Dataset Loader, Feature Engineering & XGBoost Trainer.
+TRAFFIX — Local Kaggle VeReMi Dataset Loader, Feature Engineering & XGBoost Trainer.
 
-Loads the actual VeReMi Attack 16 dataset directly into `dataset/veremi_dataset.csv`
-(no separate Google Colab notebook required), engineers all 21 kinematic features,
-trains XGBoost + StandardScaler on a stratified 80/20 split, and saves:
+Reads `dataset/veremi_extension_simple.csv` (3.19M-row Kaggle VeReMi Extension Simple),
+engineers all 21 kinematic features into `dataset/veremi_dataset.csv`, trains fast
+histogram XGBoost + StandardScaler on a stratified 80/20 split, and saves:
   - dataset/veremi_dataset.csv
   - backend/models/best_model.joblib
   - backend/models/scaler.pkl
@@ -11,8 +11,9 @@ trains XGBoost + StandardScaler on a stratified 80/20 split, and saves:
 
 Usage:
   python backend/scripts/preprocess.py
-  python backend/scripts/preprocess.py --dataset path/to/modifiedat16.csv
-  python backend/scripts/preprocess.py --force-download --max-rows 4000
+  python backend/scripts/preprocess.py --max-rows 200000
+  python backend/scripts/preprocess.py --max-rows 0
+  python backend/scripts/preprocess.py --dataset dataset/veremi_extension_simple.csv
 """
 
 import argparse
@@ -34,12 +35,12 @@ def main() -> None:
         "--dataset",
         type=str,
         default=None,
-        help="Optional local CSV path (raw VeReMi modifiedat16.csv or pre-engineered 21-feature CSV).",
+        help="Optional local CSV path (raw Kaggle veremi_extension_simple.csv or pre-engineered 21-feature dataset/veremi_dataset.csv).",
     )
     parser.add_argument(
         "--force-download",
         action="store_true",
-        help="Re-download authentic VeReMi Attack 16 traces directly into backend/data/veremi_dataset.csv.",
+        help="Force rebuilding dataset/veremi_dataset.csv from the raw CSV in dataset/.",
     )
     parser.add_argument(
         "--max-rows",

@@ -347,34 +347,34 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
 
     final existing = state.vehicles[vehicleIndex];
 
-    // Build authentic 21-feature VeReMi BSM payload for live XGBoost inference
+    // Build 21-feature Kaggle VeReMi BSM payload (in-distribution [0, 1500] coordinates)
     final Map<String, dynamic> veremiFeatures = {
-      "pos_x1": 2328.193474,
-      "pos_y1": 5564.236926,
-      "spd_x1": 8.171723,
-      "spd_y1": -2.058686,
-      "pos_x2": 2328.193474,
-      "pos_y2": 5564.236926,
-      "spd_x2": attackType == 'Speed Anomaly' ? 38.5 : 10.085787,
-      "spd_y2": -2.467211,
-      "speed_mag1": 8.427054,
-      "speed_mag2": attackType == 'Speed Anomaly' ? 38.6 : 10.38317,
+      "pos_x1": 780.0,
+      "pos_y1": 410.0,
+      "spd_x1": 8.17,
+      "spd_y1": -2.05,
+      "pos_x2": 780.0,
+      "pos_y2": 410.0,
+      "spd_x2": attackType == 'Speed Anomaly' ? 38.5 : 10.09,
+      "spd_y2": -2.47,
+      "speed_mag1": 8.43,
+      "speed_mag2": attackType == 'Speed Anomaly' ? 38.6 : 10.38,
       "delta_t": 1.0,
       "delta_pos_x": 0.0,
       "delta_pos_y": 0.0,
       "delta_pos_magnitude": 0.0,
-      "delta_spd_x": attackType == 'Speed Anomaly' ? 30.3 : 1.914064,
-      "delta_spd_y": -0.408525,
-      "delta_spd_magnitude": attackType == 'Speed Anomaly' ? 30.3 : 1.957175,
-      "acceleration_magnitude": attackType == 'Speed Anomaly' ? 30.3 : 1.957175,
-      "heading_angle1": -0.246792,
-      "heading_angle2": -0.239911,
-      "pos_residual": attackType == 'Position Spoofing' ? 24.5 : 8.427054,
+      "delta_spd_x": attackType == 'Speed Anomaly' ? 30.3 : 1.91,
+      "delta_spd_y": -0.41,
+      "delta_spd_magnitude": attackType == 'Speed Anomaly' ? 30.3 : 1.96,
+      "acceleration_magnitude": attackType == 'Speed Anomaly' ? 30.3 : 1.96,
+      "heading_angle1": -0.25,
+      "heading_angle2": -0.24,
+      "pos_residual": attackType == 'Position Spoofing' ? 24.5 : 8.43,
     };
 
     // 🌐 Fire real live inference on FastAPI Backend (XGBoost + TreeSHAP + Dynamic Trust)
     double liveTrust = (existing.trustScore - 30.0).clamp(10.0, 100.0);
-    double liveConfidence = 97.2;
+    double liveConfidence = 0.0;
     String livePrediction = 'Malicious';
     String liveAttackResolved = attackType;
     String humanReason =
@@ -386,6 +386,7 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
       'delta_spd_magnitude': 0.54,
       'acceleration_magnitude': 0.22,
     };
+    Map<String, double> limeMap = const {};
 
     if (attackType == 'Fake Emergency Claim') {
       await _apiService.verifyEmergency(
@@ -404,7 +405,7 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
 
     if (liveResult.isNotEmpty && !liveResult.containsKey('error')) {
       livePrediction = liveResult['prediction']?.toString() ?? 'Malicious Vehicle';
-      liveConfidence = (liveResult['confidence'] as num?)?.toDouble() ?? 99.9;
+      liveConfidence = (liveResult['confidence'] as num?)?.toDouble() ?? 0.0;
       liveTrust = (liveResult['trust_score'] as num?)?.toDouble() ?? liveTrust;
       liveAttackResolved =
           liveResult['attack_type']?.toString() ?? attackType;
@@ -413,15 +414,21 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
         humanReason = liveResult['explanation'].toString();
       }
 
-      // Fetch REAL live TreeSHAP feature attributions from FastAPI /xai/explanation/{id}
+      // Fetch REAL live TreeSHAP & LIME feature attributions from FastAPI /xai/explanation/{id}
       final predId = liveResult['prediction_id']?.toString();
       if (predId != null && predId.isNotEmpty) {
         final liveXai = await _apiService.getExplanation(predId);
-        if (liveXai != null && liveXai.shapValues.isNotEmpty) {
-          // Keep top 5 strongest SHAP features sorted by absolute impact
-          final sortedEntries = liveXai.shapValues.entries.toList()
-            ..sort((a, b) => b.value.abs().compareTo(a.value.abs()));
-          shapMap = Map.fromEntries(sortedEntries.take(5));
+        if (liveXai != null) {
+          if (liveXai.shapValues.isNotEmpty) {
+            final sortedShap = liveXai.shapValues.entries.toList()
+              ..sort((a, b) => b.value.abs().compareTo(a.value.abs()));
+            shapMap = Map.fromEntries(sortedShap.take(5));
+          }
+          if (liveXai.limeValues.isNotEmpty) {
+            final sortedLime = liveXai.limeValues.entries.toList()
+              ..sort((a, b) => b.value.abs().compareTo(a.value.abs()));
+            limeMap = Map.fromEntries(sortedLime.take(5));
+          }
           if (liveXai.humanReason.isNotEmpty) {
             humanReason = liveXai.humanReason;
           }
@@ -438,8 +445,8 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
       speed: attackType == 'Speed Anomaly' ? 142.0 : existing.speed,
       acceleration: attackType == 'Speed Anomaly' ? 7.8 : existing.acceleration,
       direction: existing.direction,
-      latitude: attackType == 'Position Spoofing' ? 33.7250 : existing.latitude,
-      longitude: attackType == 'Position Spoofing' ? 73.0880 : existing.longitude,
+      latitude: attackType == 'Position Spoofing' ? 30.6712 : existing.latitude,
+      longitude: attackType == 'Position Spoofing' ? 73.1148 : existing.longitude,
       trustScore: liveTrust,
       trustStatus: newStatus,
       lastActivity: DateTime.now(),
@@ -465,7 +472,7 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
       severity: liveTrust < 40 ? 'Critical' : 'High',
       humanReason: humanReason,
       shapValues: shapMap,
-      limeValues: shapMap,
+      limeValues: limeMap.isNotEmpty ? limeMap : shapMap,
     );
 
     final updatedExplanations = Map<String, ExplanationModel>.from(state.explanations);

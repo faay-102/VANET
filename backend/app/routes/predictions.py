@@ -5,7 +5,7 @@ import uuid
 import joblib
 import numpy as np
 import pandas as pd
-from datetime import datetime
+from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 from typing import Dict, Any, List, Optional
@@ -125,8 +125,8 @@ class DatasetTrainRequest(BaseModel):
 @router.get("/dataset/summary")
 def dataset_summary(auto_load: bool = True) -> Dict[str, Any]:
     """
-    Loads the actual VeReMi Attack 16 dataset directly into `dataset/veremi_dataset.csv`
-    (streaming from the official mirror on first call if absent) and returns dataset stats.
+    Loads the local Kaggle VeReMi dataset (`dataset/veremi_extension_simple.csv` ->
+    `dataset/veremi_dataset.csv`) and returns row counts, class balance, and feature metadata.
     """
     try:
         return get_dataset_summary(auto_load=auto_load)
@@ -283,7 +283,7 @@ def analyze_misbehavior(payload: PredictionRequestSchema):
     missing_feats = [col for col in expected_cols if col not in feats]
     if missing_feats:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=422,
             detail=f"Missing required feature(s): {missing_feats}. Exactly {len(expected_cols)} features expected.",
         )
 
@@ -291,14 +291,14 @@ def analyze_misbehavior(payload: PredictionRequestSchema):
         val = float(feats[col])
         if not np.isfinite(val):
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=422,
                 detail=f"Feature '{col}' contains non-finite value: {val}.",
             )
 
     delta_t_val = float(feats.get("delta_t", 0.0))
     if delta_t_val <= 0.0:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=422,
             detail=f"Feature 'delta_t' must be strictly positive (> 0). Provided: {delta_t_val}.",
         )
 
@@ -356,7 +356,7 @@ def analyze_misbehavior(payload: PredictionRequestSchema):
         payload.license_plate
         or VEHICLES.get(vehicle_id, {}).get("license_plate", "")
     )
-    now_iso = datetime.utcnow().isoformat()
+    now_iso = datetime.now(timezone.utc).isoformat()
 
     # TreeSHAP attributions
     calculated_shap: Dict[str, float] = {}

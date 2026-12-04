@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 import uuid
 
@@ -87,7 +87,7 @@ def log_v2v_broadcast(payload: V2VLogPayload):
     record = {
         "id": f"V2V-{uuid.uuid4().hex[:8].upper()}",
         **payload.model_dump(),
-        "timestamp": datetime.utcnow().isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
     }
     V2V_LOGS.insert(0, record)
     if len(V2V_LOGS) > 500:
@@ -106,7 +106,7 @@ def broadcast_attack_network_wide(payload: AttackBroadcastPayload):
     record = {
         "broadcast_id": broadcast_id,
         **payload.model_dump(),
-        "timestamp": datetime.utcnow().isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
     }
     ATTACK_BROADCASTS.insert(0, record)
     if len(ATTACK_BROADCASTS) > 200:
@@ -135,7 +135,7 @@ def broadcast_attack_network_wide(payload: AttackBroadcastPayload):
     listener.on_malicious_detected(
         vehicle_id=payload.attacker_id,
         attack_type=payload.attack_type,
-        confidence=98.4,
+        confidence=payload.confidence,
         trust_score=payload.trust_score,
     )
 
@@ -163,7 +163,7 @@ def report_misbehavior_to_police(payload: PoliceReportPayload):
         "evidence": payload.evidence,
         "assigned_unit": payload.assigned_unit,
         "dispatch_status": payload.dispatch_status,
-        "timestamp": datetime.utcnow().isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
     }
     POLICE_REPORTS.insert(0, record)
     if len(POLICE_REPORTS) > 200:
@@ -224,7 +224,7 @@ def report_simulation_accident(payload: SimulationAccidentPayload):
         "affected_roads": [payload.road_name],
         "notified_vehicles_count": payload.notified_vehicles_count,
         "police_notified": payload.police_notified,
-        "timestamp": datetime.utcnow().isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
     }
     ACCIDENTS[accident_id] = record
 

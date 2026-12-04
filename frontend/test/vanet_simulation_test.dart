@@ -452,15 +452,17 @@ void main() {
     });
 
     test('Autonomous emergency braking triggers on yielding cross-direction car without signals', () {
+      // Both cars are equally 19.14m from hub (120, 85) on converging cross paths;
+      // the asymmetric tie-breaker makes VEH-102 yield/stop while VEH-101 clears safely (no deadlock).
       final v101 = makeCar(
         id: 'VEH-101',
-        pos: const Offset(113.5, 66.0),
+        pos: const Offset(113.5, 67.0),
         headingRad: math.pi / 2,
-        speedKmh: 52.0,
+        speedKmh: 54.0,
       );
       final v102 = makeCar(
         id: 'VEH-102',
-        pos: const Offset(136.0, 78.5),
+        pos: const Offset(138.0, 78.5),
         headingRad: math.pi,
         speedKmh: 54.0,
       );
@@ -474,6 +476,15 @@ void main() {
       expect(res102.decision, SafetyDecision.stop);
       expect(res102.riskStatus, SafetyRiskStatus.critical);
       expect(res102.targetSpeedKmh, 0.0);
+
+      final res101 = AutonomousSafetyController.evaluate(
+        ego: v101,
+        allVehicles: [v101, v102],
+        map: sahiwalMap,
+        nsSignalGreen: true,
+        ignoreTrafficSignals: true,
+      );
+      expect(res101.decision, SafetyDecision.decelerate);
     });
 
     test('ActiveV2VLink and SimVehicle track connected peers and dynamic risk metadata', () {

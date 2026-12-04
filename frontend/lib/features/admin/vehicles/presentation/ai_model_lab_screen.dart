@@ -229,33 +229,43 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
 
     final bool isOodTest = _activeDatasetRowFeatures == null &&
         _selectedDatasetSample.contains('Out-of-Distribution');
-    final double posResidualVal = isOodTest ? 250.0 : _posResidual;
-    final double accelVal = isOodTest ? 95.0 : _accelerationMag;
+    final bool isStationaryPreset = _activeDatasetRowFeatures == null &&
+        _speedMag2 < 0.5 &&
+        _deltaPosMagnitude < 0.5 &&
+        _posResidual < 0.5;
+    final double posResidualVal = isOodTest ? 50000.0 : _posResidual;
+    final double accelVal = isOodTest ? 5000.0 : _accelerationMag;
+
+    // Calibrated to Kaggle veremi_extension_simple.csv coordinate distribution (~[0, 1500])
+    final double baseSpdX1 = isStationaryPreset ? 0.0 : 8.17;
+    final double baseSpdY1 = isStationaryPreset ? 0.0 : -2.05;
+    final double baseSpdY2 = isStationaryPreset ? 0.0 : -2.46;
+    final double baseSpdMag1 = isStationaryPreset ? 0.0 : 8.42;
 
     final Map<String, dynamic> payloadFeatures =
         _activeDatasetRowFeatures != null
             ? Map<String, dynamic>.from(_activeDatasetRowFeatures!)
             : {
-                "pos_x1": 2328.19,
-                "pos_y1": 5564.23,
-                "spd_x1": 8.17,
-                "spd_y1": -2.05,
-                "pos_x2": 2328.19 + _deltaPosMagnitude,
-                "pos_y2": 5564.23,
+                "pos_x1": 780.0,
+                "pos_y1": 410.0,
+                "spd_x1": baseSpdX1,
+                "spd_y1": baseSpdY1,
+                "pos_x2": 780.0 + _deltaPosMagnitude,
+                "pos_y2": 410.0,
                 "spd_x2": _speedMag2,
-                "spd_y2": -2.46,
-                "speed_mag1": 8.42,
+                "spd_y2": baseSpdY2,
+                "speed_mag1": baseSpdMag1,
                 "speed_mag2": _speedMag2,
                 "delta_t": 1.0,
                 "delta_pos_x": _deltaPosMagnitude,
                 "delta_pos_y": 0.0,
                 "delta_pos_magnitude": _deltaPosMagnitude,
                 "delta_spd_x": _deltaSpdMagnitude,
-                "delta_spd_y": -0.40,
+                "delta_spd_y": isStationaryPreset ? 0.0 : -0.40,
                 "delta_spd_magnitude": _deltaSpdMagnitude,
                 "acceleration_magnitude": accelVal,
-                "heading_angle1": -0.24,
-                "heading_angle2": -0.23,
+                "heading_angle1": isStationaryPreset ? 0.0 : -0.24,
+                "heading_angle2": isStationaryPreset ? 0.0 : -0.23,
                 "pos_residual": posResidualVal,
               };
 
@@ -611,7 +621,7 @@ class _AIModelLabScreenState extends ConsumerState<AIModelLabScreen> {
 
                 const SizedBox(height: 16),
 
-                // 1b. DIRECT LOCAL VEREMI DATASET LOADER & TRAINER (NO COLAB NEEDED)
+                // 1b. DIRECT LOCAL KAGGLE VEREMI DATASET LOADER & TRAINER
                 _buildLocalDatasetCard(),
 
                 const SizedBox(height: 16),

@@ -55,19 +55,19 @@ def main():
     else:
         print(f"[OK] Scaler verified for {scaler_n} VeReMi kinematic features.")
 
-    # Verify live inference on Normal vs EventualStop vs OOD samples
+    # Verify live inference on in-distribution Kaggle VeReMi Normal vs Attack samples
     normal_sample = {
-        "pos_x1": 1200.0, "pos_y1": 2100.0, "spd_x1": 14.0, "spd_y1": 0.0,
-        "pos_x2": 1214.0, "pos_y2": 2100.0, "spd_x2": 14.1, "spd_y2": 0.0,
-        "speed_mag1": 14.0, "speed_mag2": 14.1, "delta_t": 1.0,
-        "delta_pos_x": 14.0, "delta_pos_y": 0.0, "delta_pos_magnitude": 14.0,
-        "delta_spd_x": 0.1, "delta_spd_y": 0.0, "delta_spd_magnitude": 0.1,
-        "acceleration_magnitude": 0.1, "heading_angle1": 0.0, "heading_angle2": 0.0,
-        "pos_residual": 0.05,
+        "pos_x1": 784.48, "pos_y1": 405.12, "spd_x1": 13.20, "spd_y1": 4.60,
+        "pos_x2": 797.61, "pos_y2": 409.72, "spd_x2": 13.17, "spd_y2": 4.59,
+        "speed_mag1": 13.98, "speed_mag2": 13.95, "delta_t": 1.0,
+        "delta_pos_x": 13.13, "delta_pos_y": 4.60, "delta_pos_magnitude": 13.91,
+        "delta_spd_x": -0.03, "delta_spd_y": -0.01, "delta_spd_magnitude": 0.034,
+        "acceleration_magnitude": 0.034, "heading_angle1": 0.335, "heading_angle2": 0.336,
+        "pos_residual": 0.076,
     }
     attack_sample = {
-        "pos_x1": 2328.19, "pos_y1": 5564.23, "spd_x1": 8.17, "spd_y1": -2.05,
-        "pos_x2": 2328.19, "pos_y2": 5564.23, "spd_x2": 10.08, "spd_y2": -2.46,
+        "pos_x1": 780.0, "pos_y1": 410.0, "spd_x1": 8.17, "spd_y1": -2.05,
+        "pos_x2": 780.0, "pos_y2": 410.0, "spd_x2": 10.08, "spd_y2": -2.46,
         "speed_mag1": 8.42, "speed_mag2": 10.38, "delta_t": 1.0,
         "delta_pos_x": 0.0, "delta_pos_y": 0.0, "delta_pos_magnitude": 0.0,
         "delta_spd_x": 1.91, "delta_spd_y": -0.40, "delta_spd_magnitude": 1.95,

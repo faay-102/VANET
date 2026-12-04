@@ -1848,7 +1848,7 @@ class SimulationNotifier extends StateNotifier<SimulationState> {
     final reportId = 'POL-${_policeSeq++}';
     final evidence = isSpeedAttack
         ? 'Plate [${attacker.licensePlate}] (${attacker.id}) roaming in $areaName sending FAKE speed 138 km/h (Trust -> ${newTrust.toStringAsFixed(0)}%)'
-        : 'Plate [${attacker.licensePlate}] (${attacker.id}) roaming in $areaName sending FAKE GPS messages on $roadName (VeReMi-16 · Trust -> ${newTrust.toStringAsFixed(0)}%)';
+        : 'Plate [${attacker.licensePlate}] (${attacker.id}) roaming in $areaName sending FAKE GPS messages on $roadName (VeReMi XGBoost · Trust -> ${newTrust.toStringAsFixed(0)}%)';
 
     // Controlled V2I / Multi-Hop Network-Wide Security Alert (kept strictly separate from 50m V2V BSMs!)
     final networkAlertMsg = V2VMessageLog(
