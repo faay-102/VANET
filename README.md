@@ -11,7 +11,7 @@
 
 ## Project Overview
 
-**TRAFFIX** is an end-to-end **AI-Enabled Vehicular Ad Hoc Network (VANET)** platform combining a **Python FastAPI + XGBoost/XAI backend** with a **cross-platform Flutter 3 frontend** (Windows Desktop, Chrome Web, and Android). It integrates machine-learning misbehavior detection on real VeReMi data, TreeSHAP/LIME explainability, dynamic trust management, cryptographic emergency authentication, A\*/Dijkstra detour routing, and an interactive 4-way VANET traffic & emergency response simulator.
+**TRAFFIX** is an end-to-end **AI-Enabled Vehicular Ad Hoc Network (VANET)** platform combining a **Python FastAPI + XGBoost/XAI backend** with a **cross-platform Flutter 3 frontend** (Windows Desktop, Chrome Web, and Android). It integrates machine-learning misbehavior detection trained locally on the **Kaggle VeReMi Extension Simple** dataset, TreeSHAP/LIME explainability, dynamic trust management, cryptographic emergency authentication, A\*/Dijkstra detour routing, and an interactive 4-way VANET traffic & emergency response simulator.
 
 > **Simulation Scope Note:** All vehicle-to-vehicle (V2V) messaging, BSM exchanges, traffic signals, and emergency dispatches run in a **software-simulated Ad-Hoc VANET environment** driven by dynamic X/Y distance, speed, heading, and Time-to-Collision (TTC) math—**not** physical DSRC/C-V2X radio hardware. Live FastAPI ML/XAI/Trust predictions (`LIVE FASTAPI`) are always visually distinguished from the offline fallback (`LOCAL SURROGATE`).
 
@@ -22,7 +22,7 @@
 TRAFFIX is organized into **7 modular subsystems**:
 
 ### 1. Local VeReMi Dataset Pipeline & ML Misbehavior Detection (XGBoost + OOD Guard)
-- Auto-discovers any VeReMi `.csv` or `.zip` inside `dataset/` (including Kaggle's **3.19M-row** `veremi_extension_simple.csv`, Zenodo `balanced_veremi_dataset.csv`, or GitHub `modifiedat16.csv`), scans large multi-million-row CSVs in memory-safe `120k`-row chunks across the entire file, engineers all **21 kinematic features** into `dataset/veremi_dataset.csv`, and trains fast histogram **XGBoost (`tree_method="hist"`) + `StandardScaler`** locally on **100,000 stratified rows** (`80,000 train / 20,000 test`, or full dataset with `--max-rows 0`).
+- Reads the downloaded **Kaggle VeReMi Extension Simple** CSV (`dataset/veremi_extension_simple.csv`, **3,194,808 rows**) in memory-safe `120k`-row chunks across the entire file, pairs consecutive vehicle BSMs into **21 kinematic features** cached in `dataset/veremi_dataset.csv`, and trains fast histogram **XGBoost (`tree_method="hist"`) + `StandardScaler`** locally on **100,000 stratified rows** (`80,000 train / 20,000 test`, or 100% of all rows via `--max-rows 0`).
 - Validates telemetry (`delta_t > 0`, finite values), flags **Out-of-Distribution (OOD)** inputs when $|z| > 6.0$, guards `/model-info` against stale evaluation metrics via timestamp freshness checks, and classifies vehicles into **Normal**, **Suspicious**, or **Malicious**.
 
 ### 2. Explainable AI (XAI) Engine (TreeSHAP & Local LIME)
@@ -57,7 +57,7 @@ TRAFFIX is organized into **7 modular subsystems**:
 │  ┌────────────────────────────────┐  ┌──────────────────────────────────┐  │
 │  │ Admin Smart-City Command Hub   │  │ Driver / Live V2V Simulation UI  │  │
 │  │ • Command Center Dashboard     │  │ • 4-Way Accident Prevention Mode │  │
-│  │ • AI Model Lab (Real VeReMi    │  │ • 4-Way Accident & Emergency Mode│  │
+│  │ • AI Model Lab (Kaggle VeReMi  │  │ • 4-Way Accident & Emergency Mode│  │
 │  │   Dataset Loader + Local Train)│  │ • Pinch-to-Zoom & Wheel Zoom Map │  │
 │  │ • TreeSHAP & LIME XAI Center   │  │ • Newest-First V2V / Alerts /    │  │
 │  │ • Dynamic Trust Configurator   │  │   Actions / Vehicles / Logs Feed │  │
@@ -78,11 +78,11 @@ TRAFFIX is organized into **7 modular subsystems**:
 │  • Detour Routing (/routing/network, /recommend, /accidents) — A*/Dijkstra │
 │  • V2V / Attack / Police / Accident Telemetry (/simulation/*)              │
 └────────────────────────────────────▲───────────────────────────────────────┘
-                                     │ Reads raw CSV/ZIP & caches engineered CSV
+                                     │ Reads Kaggle CSV & caches engineered CSV
 ┌────────────────────────────────────┴───────────────────────────────────────┐
-│                 TOP-LEVEL `dataset/` FOLDER (50k–3.19M Rows)               │
-│  • Raw Kaggle `veremi_extension_simple.csv` (3.19M rows) / Zenodo / GitHub │
-│  • Engineered 21-feature `dataset/veremi_dataset.csv` (default 100k rows)  │
+│                 TOP-LEVEL `dataset/` FOLDER (Kaggle VeReMi)                │
+│  • Raw Kaggle input: `dataset/veremi_extension_simple.csv` (3.19M rows)    │
+│  • Engineered 21-feature cache: `dataset/veremi_dataset.csv` (100k+ rows)  │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -140,17 +140,13 @@ Also available under **`Simulation ▾`** (Desktop) or **`··· → Scenarios`*
 
 ---
 
-## VeReMi Dataset & Local ML Training Pipeline (50,000–100,000+ Rows)
+## Kaggle VeReMi Dataset & Local ML Training Pipeline
 
-All dataset ingestion, feature engineering, training, and held-out evaluation run **directly inside this project**—no external Google Colab notebook is required.
+All dataset ingestion, feature engineering, training, and held-out evaluation run **directly inside this project** using the downloaded **Kaggle VeReMi Extension Simple** dataset—no external Google Colab notebook is required.
 
-### Supported Real VeReMi Datasets (Drop Any Into `dataset/`)
-
-| Dataset Source | Scale | Format Handled Automatically |
-| :--- | :---: | :--- |
-| **Kaggle: VeReMi Extension Simple** ([Download](https://www.kaggle.com/datasets/shilpasayura/veremi-extension-simple)) | **3,194,808 rows** | Single-BSM (`posx`, `posy`, `spdx`, `spdy`, `sendTime`, `sender`, `class`/`Attack_type`) — auto-paired per vehicle in memory-safe chunks |
-| **Zenodo: Preprocessed VeReMi CSV** ([Download](https://doi.org/10.5281/zenodo.14903687)) | **50,000+ rows** | Single-BSM (`pos_0`, `pos_1`, `spd_0`, `spd_1`, `rcvTime`, `AttackerType`) — auto-paired per vehicle |
-| **GitHub: VeReMi Attack CSVs** ([Repo](https://github.com/aektasharma/Veremi-dataset-classification)) | Multi-attack CSVs | Pre-paired 2-consecutive BSM (`pos-x1..2`, `spd-x1..2`, `sendtime_1..2`, `AttackerType`) |
+### Dataset Source
+- **Kaggle: VeReMi Extension Simple** — [shilpasayura/veremi-extension-simple](https://www.kaggle.com/datasets/shilpasayura/veremi-extension-simple) (**3,194,808 rows** of single-BSM VANET telemetry: `posx`, `posy`, `spdx`, `spdy`, `sendTime`, `sender`, `class` / `Attack_type`).
+- Place the downloaded `veremi_extension_simple.csv` inside `dataset/`.
 
 ### 21 Engineered Kinematic Features
 1. **Message 1 & 2 Kinematics:** `pos_x1`, `pos_y1`, `spd_x1`, `spd_y1`, `pos_x2`, `pos_y2`, `spd_x2`, `spd_y2`
@@ -159,17 +155,16 @@ All dataset ingestion, feature engineering, training, and held-out evaluation ru
 4. **Acceleration, Heading & Physics Residual:** `acceleration_magnitude`, `heading_angle1`, `heading_angle2`, `pos_residual`
 5. **Target Label:** `is_malicious` (`0 = Normal`, `1 = Malicious`)
 
-### Dataset Consistency & Stale-Metrics Freshness Guard
-- **Two-File Flow (No Ambiguity):**
-  - `dataset/veremi_extension_simple.csv` *(raw Kaggle input, 3.19M rows)* — placed in `dataset/` by the user and read in memory-safe `120k`-row chunks.
-  - `dataset/veremi_dataset.csv` *(derived 21-feature engineered cache, default 100k stratified rows or full CSV via `--max-rows 0`)* — auto-generated and auto-rebuilt whenever a newer raw CSV/ZIP appears, and consumed consistently by local training (`preprocess.py`, `/dataset/train`), verification (`verify_ml_model.py`), and the AI Model Lab sample browser (`/dataset/summary`, `/dataset/samples`).
-- **Stale-Metrics Prevention:** `/api/v1/prediction/model-info` compares `evaluation_metrics.json` timestamps and recorded raw source files against `best_model.joblib`, `scaler.pkl`, `dataset/veremi_dataset.csv`, and all raw files in `dataset/`. If any model or dataset file is newer than `evaluation_metrics.json`, stale metrics are **automatically hidden** (`metrics_verified: false`, `metrics_fresh: false`) with a clear retrain notice—never displayed as current verified results.
+### Two-File Flow & Stale-Metrics Freshness Guard
+- **`dataset/veremi_extension_simple.csv`** *(raw Kaggle input, 3.19M rows)* — placed in `dataset/` and scanned in memory-safe `120k`-row chunks.
+- **`dataset/veremi_dataset.csv`** *(derived 21-feature engineered cache, default `100,000` stratified rows or full CSV via `--max-rows 0`)* — auto-generated and auto-rebuilt whenever `veremi_extension_simple.csv` is updated, and consumed consistently by local training (`preprocess.py`, `/dataset/train`), held-out verification (`verify_ml_model.py`), and the AI Model Lab sample browser (`/dataset/summary`, `/dataset/samples`).
+- **Stale-Metrics Prevention:** `/api/v1/prediction/model-info` compares `evaluation_metrics.json` timestamps and recorded raw source files against `best_model.joblib`, `scaler.pkl`, `dataset/veremi_dataset.csv`, and `dataset/veremi_extension_simple.csv`. If any model or dataset file is newer than `evaluation_metrics.json`, stale metrics are **automatically hidden** (`metrics_verified: false`, `metrics_fresh: false`) until re-trained.
 
 ### Artifacts Generated by Local Training
 - `dataset/veremi_dataset.csv` — Stratified engineered 21-feature dataset (gitignored so large CSVs never block `git push`).
 - `backend/models/best_model.joblib` — Trained histogram XGBoost classifier (`n_estimators=150`, `max_depth=6`, `learning_rate=0.08`).
 - `backend/models/scaler.pkl` — Fitted `StandardScaler` aligned to the exact 21-feature order.
-- `backend/models/evaluation_metrics.json` — Timestamp-checked held-out test metrics (`Accuracy`, `Precision`, `Recall`, `F1-Score`, `ROC-AUC`, Confusion Matrix, raw source files, train/test counts, latency) displayed live in the Flutter **AI Model Lab**.
+- `backend/models/evaluation_metrics.json` — Timestamp-checked held-out test metrics (`Accuracy`, `Precision`, `Recall`, `F1-Score`, `ROC-AUC`, Confusion Matrix, train/test counts, latency) displayed live in the Flutter **AI Model Lab**.
 
 ---
 
@@ -177,18 +172,18 @@ All dataset ingestion, feature engineering, training, and held-out evaluation ru
 
 | Layer | File Path | What Happens Inside |
 | :--- | :--- | :--- |
-| **Dataset Folder** | `dataset/README.md`<br>`dataset/veremi_dataset.csv` | Dedicated top-level VeReMi dataset directory holding raw downloaded CSVs/ZIPs (Kaggle 3.19M-row / Zenodo / GitHub) and the engineered 21-feature CSV. |
-| **Local Dataset & Trainer** | `backend/app/services/ml/dataset_pipeline.py`<br>`backend/scripts/preprocess.py`<br>`backend/scripts/verify_ml_model.py` | Auto-discovers `.csv`/`.zip` inside `dataset/` (including `dataset/veremi_extension_simple.csv`), scans multi-million-row CSVs in memory-safe 120k chunks with single-class stratification guards, pairs consecutive BSMs into 21 kinematic features, trains fast histogram XGBoost + `StandardScaler` on 100k+ rows (or full 3.19M rows via `--max-rows 0`), and exports `best_model.joblib`, `scaler.pkl`, and `evaluation_metrics.json`. |
-| **Backend ML & XAI API** | `backend/app/routes/predictions.py`<br>`backend/app/routes/explanations.py` | Serves `/dataset/summary`, `/dataset/samples`, `/dataset/train` (up to 5M rows / `0` = full CSV with live model hot-reload), `/analyze` (21-feature XGBoost, `±π`-wrapped heading checks & OOD `\|z\| > 6`), `/model-info`, `/history`, and TreeSHAP + Local LIME explanations. |
+| **Dataset Folder** | `dataset/README.md`<br>`dataset/veremi_extension_simple.csv`<br>`dataset/veremi_dataset.csv` | Dedicated top-level dataset directory holding the raw Kaggle CSV (3.19M rows, gitignored) and the derived 21-feature engineered cache (gitignored). |
+| **Local Dataset & Trainer** | `backend/app/services/ml/dataset_pipeline.py`<br>`backend/scripts/preprocess.py`<br>`backend/scripts/verify_ml_model.py` | Scans `dataset/veremi_extension_simple.csv` in memory-safe 120k chunks, pairs consecutive BSMs into 21 kinematic features, trains fast histogram XGBoost + `StandardScaler` on 100k+ rows (or full CSV via `--max-rows 0`), verifies freshness, and exports `best_model.joblib`, `scaler.pkl`, and `evaluation_metrics.json`. |
+| **Backend ML & XAI API** | `backend/app/routes/predictions.py`<br>`backend/app/routes/explanations.py` | Serves `/dataset/summary`, `/dataset/samples`, `/dataset/train` (with live model hot-reload), `/analyze` (21-feature XGBoost, OOD `\|z\| > 6`, exact `trust_score_before` & `trust_delta`), `/model-info` (freshness-checked), `/history`, and TreeSHAP + Local LIME explanations. |
 | **Backend Trust, Crypto & Routing** | `backend/app/routes/trust.py`<br>`backend/app/routes/emergency.py`<br>`backend/app/routes/routing.py` | Configurable 40/30/20/10 trust scoring + time decay, HMAC-SHA256 `VNT1` emergency token issuance/verification, and NetworkX A\*/Dijkstra detour routing. |
 | **Simulation Models** | `frontend/lib/features/simulation/models/simulation_models.dart` | Defines `SimMapPreset` (`smart_traffic_intersection`, `four_way_v2v_chowk`, `four_road_circle`), `SimVehicle`, `ActiveV2VLink`, `SimCollisionMath.obbIntersects`, `LifecycleEventEntry`, `PoliceReport`, and `Rescue1122Alert`. |
 | **Autonomous Physics & Risk** | `frontend/lib/features/simulation/services/autonomous_safety_controller.dart` | 20 Hz kinematic collision avoidance (`evaluate`) and vector CPA/TTC pair analysis (`analyzePairApproach`) with `LOW / MEDIUM / HIGH RISK`, acyclic right-of-way yielding, and wide visible stopping margins. |
-| **Simulation Engine** | `frontend/lib/features/simulation/providers/simulation_provider.dart` | Drives 20 Hz simulation loop: same-lane nearby-only `50m` V2V connect/disconnect, live proximity BSMs, 12-car 4-way chowk Accident Prevention + dynamic Alternative Route replanning, 10-stage Accident & Emergency Mode, and mode-aware Reset. |
+| **Simulation Engine** | `frontend/lib/features/simulation/providers/simulation_provider.dart` | Drives 20 Hz simulation loop: same-lane nearby-only `50m` V2V connect/disconnect, live `"coming closer"` BSMs, 12-car 4-way chowk Accident Prevention + dynamic Alternative Route replanning, 10-stage Accident & Emergency Mode, and mode-aware Reset. |
 | **2D Map & V2V Painter** | `frontend/lib/features/simulation/widgets/city_map_painter.dart` | Dual `RepaintBoundary` painter rendering roads, 4-way chowk signals, crosswalks, corner RSUs, building roof LEDs, glowing animated emerald alternative routes, V2V radius rings, risk-coded V2V links, proportional vehicles (`6.8m × 3.3m`), and callout pills. |
-| **Right Panel & Mobile Views** | `frontend/lib/features/simulation/widgets/incident_notification_popup.dart` | White & Orange 3-tab panel (`Live status \| Vehicles \| Logs`) with newest-first timestamp sorting, `V2V \| Alerts \| Actions` filters, expandable vehicle rows, and compact mobile sheet views. |
+| **Right Panel & Mobile Views** | `frontend/lib/features/simulation/widgets/incident_notification_popup.dart` | White & Orange 3-tab panel (`Live status \| Vehicles \| Logs`) with newest-first timestamp sorting, multi-category `V2V \| Alerts \| Actions` filters, expandable vehicle rows, and compact mobile sheet views. |
 | **Map Screen & Zoom Controls** | `frontend/lib/features/driver/presentation/driver_map_screen.dart` | Responsive Desktop/Mobile screen with top-header mode switcher, bottom interactive `V2V radius` KPI, mobile pull-up `DraggableScrollableSheet` & `···` menu, plus two-finger pinch, double-tap, and scroll-wheel zoom. |
-| **AI Model Lab & API Client** | `frontend/lib/features/admin/vehicles/presentation/ai_model_lab_screen.dart`<br>`frontend/lib/services/vanet_api_service.dart`<br>`frontend/lib/core/constants/api_endpoints.dart` | Connects Flutter directly to FastAPI `/dataset/summary`, `/dataset/samples`, and `/dataset/train` so users can load real VeReMi rows, train locally, and run live XGBoost + TreeSHAP/LIME inference. |
-| **Automated Tests** | `frontend/test/vanet_simulation_test.dart`<br>`backend/tests/test_api.py` | Unit tests for OBB-SAT, cross-direction risk detection, autonomous braking, dynamic peer links, and FastAPI integration tests. |
+| **AI Model Lab & API Client** | `frontend/lib/features/admin/vehicles/presentation/ai_model_lab_screen.dart`<br>`frontend/lib/services/vanet_api_service.dart`<br>`frontend/lib/core/constants/api_endpoints.dart` | Connects Flutter directly to FastAPI `/dataset/summary`, `/dataset/samples`, and `/dataset/train` so users can inspect real VeReMi rows, train locally, and view live XGBoost + TreeSHAP/LIME + exact `BEFORE / ΔTRUST / AFTER` updates. |
+| **Automated Tests** | `frontend/test/vanet_simulation_test.dart`<br>`backend/tests/test_api.py` | Unit tests for OBB-SAT, cross-direction risk detection, autonomous braking, dynamic peer links, and FastAPI integration tests (including exact `trust_delta` and `metrics_fresh` assertions). |
 
 ---
 
@@ -198,7 +193,7 @@ All dataset ingestion, feature engineering, training, and held-out evaluation ru
 | :--- | :--- |
 | **Backend & API** | Python 3.12, FastAPI, Pydantic v2, Uvicorn, WebSockets |
 | **Machine Learning & XAI** | XGBoost (`hist`), Scikit-Learn (`StandardScaler`), TreeSHAP, Local LIME, Joblib, Pandas, NumPy |
-| **Dataset** | VeReMi Extension Simple (Kaggle 3.19M rows) / Preprocessed VeReMi (Zenodo / GitHub) — local `dataset/` pipeline |
+| **Dataset** | Kaggle VeReMi Extension Simple (`veremi_extension_simple.csv`, 3.19M rows) — local `dataset/` pipeline |
 | **Graph & Pathfinding** | NetworkX (A\* Heuristic & Dijkstra with ranked alternatives) |
 | **Frontend & Simulation** | Flutter 3, Dart 3, Riverpod, GoRouter, CustomPainter (Dual `RepaintBoundary`), FL Chart |
 | **Testing & Verification** | Pytest, HTTPX, Flutter Analyzer, Flutter Unit Tests |
@@ -235,7 +230,7 @@ All REST endpoints are served under `/api/v1` (interactive Swagger UI at `http:/
 ### Prerequisites
 - **Python 3.10+** (with `pip`)
 - **Flutter 3.x SDK**
-- Your VeReMi CSV/ZIP placed inside `c:\Users\Hp\OneDrive\Desktop\VANET\dataset\` (e.g., Kaggle `veremi_extension_simple.csv` — 3.19M rows).
+- Downloaded Kaggle dataset placed at `dataset/veremi_extension_simple.csv`.
 
 ### Step 1 — Install Backend Dependencies
 ```powershell
@@ -243,7 +238,7 @@ cd c:\Users\Hp\OneDrive\Desktop\VANET\backend
 pip install -r requirements.txt
 ```
 
-### Step 2 — Process Actual VeReMi Dataset & Train XGBoost Locally (100,000+ Rows)
+### Step 2 — Process Kaggle VeReMi Dataset & Train XGBoost Locally (100,000+ Rows)
 ```powershell
 cd c:\Users\Hp\OneDrive\Desktop\VANET\backend
 
@@ -253,20 +248,15 @@ python scripts/preprocess.py
 # Optional — Train on 200,000 rows:
 python scripts/preprocess.py --max-rows 200000
 
-# Optional — Train on 100% of ALL rows in your CSV (no row cap):
+# Optional — Train on 100% of ALL rows in veremi_extension_simple.csv (no row cap):
 python scripts/preprocess.py --max-rows 0
-
-# Optional — Point to a specific CSV/ZIP file path explicitly:
-python scripts/preprocess.py --dataset ..\dataset\veremi_extension_simple.csv
 ```
-*Output:* Saves `dataset/veremi_dataset.csv`, `backend/models/best_model.joblib`, `backend/models/scaler.pkl`, and verified `backend/models/evaluation_metrics.json`.
+*Output:* Saves `dataset/veremi_dataset.csv`, `backend/models/best_model.joblib`, `backend/models/scaler.pkl`, and fresh `backend/models/evaluation_metrics.json`.
 
 ### Step 3 — Verify Trained Model & Run Backend Tests
 ```powershell
 cd c:\Users\Hp\OneDrive\Desktop\VANET\backend
-python scripts/verify_ml_model.py
-# Optional — re-verify directly against raw Kaggle CSV (auto-engineers all 21 features):
-python scripts/verify_ml_model.py --dataset ..\dataset\veremi_extension_simple.csv
+python scripts/verify_ml_model.py --dataset ..\dataset\veremi_dataset.csv
 pytest tests/test_api.py -v
 ```
 
@@ -305,14 +295,13 @@ flutter analyze
 flutter test test/vanet_simulation_test.dart
 ```
 
-### Step 7 — Clean Git Push (Safe with Large Local Kaggle CSVs)
-*(Large `dataset/*.csv` and `*.zip` files are automatically excluded by `.gitignore` so GitHub never blocks your push.)*
+### Step 7 — Clean Git Push (Safe with Large Local Kaggle CSV)
+*(Large `dataset/*.csv` files are automatically excluded by `.gitignore` so GitHub never blocks your push.)*
 ```powershell
 cd c:\Users\Hp\OneDrive\Desktop\VANET
 git status
 git add .
-git commit -m "feat: local VeReMi 100k+ dataset pipeline, 4-way chowk V2V & white-orange UI"
-git pull origin main --rebase
+git commit -m "feat: local Kaggle VeReMi pipeline, exact Trust delta, 4-way V2V simulation & clean README"
 git push origin main
 ```
 
@@ -322,15 +311,15 @@ git push origin main
 
 ```text
 VANET/
-├── dataset/                   # Dedicated top-level VeReMi dataset folder
-│   ├── README.md              # Dataset sources, 21-feature schema & local training instructions
+├── dataset/                   # Top-level Kaggle VeReMi dataset folder
+│   ├── README.md              # Two-file flow, 21-feature schema & local training commands
 │   ├── veremi_extension_simple.csv  # Raw Kaggle VeReMi Extension dataset (3.19M rows, gitignored)
-│   └── veremi_dataset.csv     # Auto-generated 21-feature engineered CSV (gitignored)
+│   └── veremi_dataset.csv     # Auto-generated 21-feature engineered cache (gitignored)
 ├── backend/
 │   ├── app/
 │   │   ├── routes/            # FastAPI endpoints (predictions + dataset, xai, trust, emergency, routing, simulation, ws)
 │   │   ├── services/
-│   │   │   ├── ml/            # Local VeReMi loader, 21-feature engineer & histogram XGBoost trainer (dataset_pipeline.py)
+│   │   │   ├── ml/            # Local Kaggle VeReMi loader, 21-feature engineer & histogram XGBoost trainer (dataset_pipeline.py)
 │   │   │   ├── xai/           # TreeSHAP & Local LIME explanation generator
 │   │   │   └── trust_engine.py# Configurable dynamic trust & exponential time-decay engine
 │   │   └── security/          # HMAC-SHA256 VNT1 emergency authentication
@@ -341,7 +330,7 @@ VANET/
 │   ├── lib/
 │   │   ├── core/              # White & Orange theme, GoRouter, responsive utils, API endpoints
 │   │   ├── features/
-│   │   │   ├── admin/         # Dashboard, AI Model Lab (Real VeReMi Loader), XAI, Trust, Emergency, Police Command, Reports
+│   │   │   ├── admin/         # Dashboard, AI Model Lab (Kaggle VeReMi Loader), XAI, Trust, Emergency, Police Command, Reports
 │   │   │   ├── driver/        # Driver OBU cockpit & White-Orange Desktop/Mobile Simulation Map Screen
 │   │   │   └── simulation/    # Models, V2V + 10-Stage Provider, AutonomousSafetyController, Painter & 3-Tab Panel
 │   │   └── services/          # FastAPI REST client (VanetApiService)
