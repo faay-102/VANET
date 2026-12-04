@@ -1,6 +1,4 @@
-# TRAFFIX: An AI-Enabled VANET-Based Smart Traffic Management, Automatic Accident Detection and Emergency Response System
-
-### *Dynamic Same-Lane V2V Communication · Autonomous Accident Prevention · Local VeReMi Dataset (50k–100k+ Rows) · Explainable AI (TreeSHAP & LIME) · 10-Stage Smart Traffic & Emergency Response*
+# TRAFFIX: AI-Enabled VANET Cybersecurity, Dynamic Trust Management, Explainable Misbehavior Detection & Smart Traffic Simulation System
 
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat&logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.109+-009688?style=flat&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
@@ -11,47 +9,55 @@
 
 ---
 
-## Table of Contents
+## Project Overview
 
-1. [Project Overview](#1-project-overview)
-2. [System Architecture](#2-system-architecture)
-3. [Core System Modules](#3-core-system-modules)
-4. [VeReMi Dataset & Local ML Training Pipeline (50,000–100,000+ Rows)](#4-veremi-dataset--local-ml-training-pipeline-50000100000-rows)
-5. [Simulation Deep Dive & User Interface](#5-simulation-deep-dive--user-interface)
-   - [5.1 Accident Prevention Mode (4-Way Chowk, Same-Lane V2V & Alternative Routes)](#51-accident-prevention-mode-4-way-chowk-same-lane-v2v--alternative-routes)
-   - [5.2 Accident & Emergency Mode (10-Stage Smart Traffic & Emergency Response)](#52-accident--emergency-mode-10-stage-smart-traffic--emergency-response)
-   - [5.3 White & Orange Desktop / Mobile UI & Pinch-to-Zoom Controls](#53-white--orange-desktop--mobile-ui--pinch-to-zoom-controls)
-   - [5.4 Additional Guided Security Demo Scenarios](#54-additional-guided-security-demo-scenarios)
-6. [Key Files — What Happens in Each File](#6-key-files--what-happens-in-each-file)
-7. [Technology Stack](#7-technology-stack)
-8. [REST & WebSocket API Reference](#8-rest--websocket-api-reference)
-9. [Complete Commands — Dataset Training, Backend, Frontend, Mobile & Testing](#9-complete-commands--dataset-training-backend-frontend-mobile--testing)
-10. [Project Directory Structure](#10-project-directory-structure)
-11. [License](#11-license)
+**TRAFFIX** is an end-to-end **AI-Enabled Vehicular Ad Hoc Network (VANET)** platform combining a **Python FastAPI + XGBoost/XAI backend** with a **cross-platform Flutter 3 frontend** (Windows Desktop, Chrome Web, and Android). It integrates machine-learning misbehavior detection on real VeReMi data, TreeSHAP/LIME explainability, dynamic trust management, cryptographic emergency authentication, A\*/Dijkstra detour routing, and an interactive 4-way VANET traffic & emergency response simulator.
+
+> **Simulation Scope Note:** All vehicle-to-vehicle (V2V) messaging, BSM exchanges, traffic signals, and emergency dispatches run in a **software-simulated Ad-Hoc VANET environment** driven by dynamic X/Y distance, speed, heading, and Time-to-Collision (TTC) math—**not** physical DSRC/C-V2X radio hardware. Live FastAPI ML/XAI/Trust predictions (`LIVE FASTAPI`) are always visually distinguished from the offline fallback (`LOCAL SURROGATE`).
 
 ---
 
-## 1. Project Overview
+## Core System Modules
 
-**TRAFFIX** is an end-to-end **AI-Enabled Vehicular Ad Hoc Network (VANET)** cybersecurity, dynamic trust management, autonomous collision prevention, and smart emergency response platform. Built with a **Python FastAPI + local XGBoost/XAI backend** and a **cross-platform Flutter 3 frontend** (Windows Desktop, Chrome Web, and Android), TRAFFIX unifies three intelligent transportation pillars:
+TRAFFIX is organized into **7 modular subsystems**:
 
-> **Simulation Scope Note:** All vehicle-to-vehicle (V2V) messaging, BSM exchanges, traffic signals, and emergency vehicle dispatches run in a **software-simulated Ad-Hoc VANET environment** driven by dynamic X/Y distance, speed, heading, and Time-to-Collision (TTC) math—**not** physical DSRC/C-V2X radio hardware. Live FastAPI ML/XAI/Trust predictions (`LIVE FASTAPI`) are always visually distinguished from the offline fallback (`LOCAL SURROGATE`).
+### 1. Local VeReMi Dataset Pipeline & ML Misbehavior Detection (XGBoost + OOD Guard)
+- Auto-discovers any VeReMi `.csv` or `.zip` inside `dataset/` (including Kaggle's **3.19M-row** `veremi_extension_simple.csv`, Zenodo `balanced_veremi_dataset.csv`, or GitHub `modifiedat16.csv`), scans large multi-million-row CSVs in memory-safe `120k`-row chunks across the entire file, engineers all **21 kinematic features** into `dataset/veremi_dataset.csv`, and trains fast histogram **XGBoost (`tree_method="hist"`) + `StandardScaler`** locally on **100,000 stratified rows** (`80,000 train / 20,000 test`, or full dataset with `--max-rows 0`).
+- Validates telemetry (`delta_t > 0`, finite values), flags **Out-of-Distribution (OOD)** inputs when $|z| > 6.0$, guards `/model-info` against stale evaluation metrics via timestamp freshness checks, and classifies vehicles into **Normal**, **Suspicious**, or **Malicious**.
 
-1. **Accident Prevention Mode (Proactive Software-Simulated V2V, TTC Braking & Route Planning):** Vehicles continuously travel across all 8 roads and 4 quadrant corridors inside the simulated V2V environment, dynamically connecting only with nearby same-lane peers within a configurable short-range V2V radius (default **`50m`**, selectable **`35m / 50m / 75m / 100m`**) plus converging chowk hazard pairs. Vehicles compute real-time X/Y distances, velocity vectors, Closest Point of Approach (CPA), and Time-to-Collision (TTC), classify threats into **`LOW RISK` / `MEDIUM RISK` / `HIGH RISK`**, autonomously brake with wide visible spacing before any impact occurs, and dynamically divert onto illuminated **North / South Alternative Routes**.
-2. **Accident & Emergency Mode (Reactive Detection & 10-Stage Emergency Dispatch):** Clearly separated from proactive prevention, this mode demonstrates reactive incident handling when a red-light violation causes an intersection crash: simulated AI Cameras + ANPR and OBB-SAT collision detection immediately alert **Police Station (NW)** and **Rescue 1122 Hospital (SE)**, trigger **Emergency Green Wave** signals, broadcast a **5-minute road blockage alert**, divert approaching traffic onto outer bypass roads, warn approaching cars to slow down, escort involved vehicles into side-by-side station bays, and automatically restore normal traffic flow.
-3. **Local In-Project VeReMi Dataset Training (50,000–100,000+ Rows), Explainable AI & Dynamic Trust:** Ingests the raw **VeReMi Extension** CSV (`dataset/veremi_extension_simple.csv`) directly from the top-level `dataset/` folder (no external Colab notebook needed), engineers the consistent 21-feature cache (`dataset/veremi_dataset.csv`), trains fast histogram **XGBoost + `StandardScaler`** locally, guards `/model-info` against stale evaluation metrics via timestamp freshness checks, explains every prediction with **TreeSHAP & Local LIME**, computes exact backend trust deltas ($\Delta\text{Trust} = \text{Trust}_{\text{after}} - \text{Trust}_{\text{before}}$) on a configurable **0–100 Dynamic Trust Engine**, and verifies emergency units via **HMAC-SHA256** tokens.
+### 2. Explainable AI (XAI) Engine (TreeSHAP & Local LIME)
+- Computes exact **TreeSHAP** signed feature attributions and **Local Perturbation LIME** sensitivity weights per prediction alongside plain-English diagnostic reasons, vehicle license plates, prediction history, and an interpretability disclaimer.
+
+### 3. Configurable Dynamic Trust Management Engine (0–100 & Exact $\Delta\text{Trust}$)
+- Runtime-configurable composite trust formula (`PUT /api/v1/trust/config`):
+  $$T = 0.40\,D + 0.30\,H + 0.20\,C + 0.10\,X$$
+  combining Direct Observation ($D$), Historical Behavior with exponential time decay ($H$, $w(t) = 0.5^{\Delta t / t_{1/2}}$), Communication Consistency ($C$), and XAI Severity ($X$), with legitimate compliance rewards, uncertainty penalty caps, and an auditable trust history.
+- Every live `/api/v1/prediction/analyze` response returns the exact backend `trust_score_before`, `trust_score`, and $\Delta\text{Trust} = \text{Trust}_{\text{after}} - \text{Trust}_{\text{before}}$ (`trust_delta`), displayed as **`BEFORE · ΔTRUST · AFTER · STATUS`** in the AI Model Lab.
+
+### 4. Cryptographic Emergency Authentication (HMAC-SHA256) & Police Command
+- Issues and verifies expiring **HMAC-SHA256** emergency tokens (`VNT1.<payload>.<hmac_sha256>`) using constant-time `hmac.compare_digest`. Rejects unverified sirens and logs security/violation reports to `/police-command`.
+
+### 5. Emergency Corridor & Detour Routing Solver (A\* & Dijkstra)
+- NetworkX graph solver supporting **A\* Heuristic** and **Dijkstra** routing with ranked alternative corridors, distance/ETA estimates, and congestion weights around road blockages.
+
+### 6. Software-Simulated Ad-Hoc V2V & Autonomous Safety Controller
+- **Dynamic Short-Range V2V Mesh:** Connects nearby same-lane vehicles (`headingDot >= 0.72`, lateral offset `<= 4.5m`) and converging chowk hazard pairs inside a configurable short-range V2V radius (default **`50m`**, selectable **`35m / 50m / 75m / 100m`**).
+- **Vector CPA & TTC Math (`AutonomousSafetyController`):** Computes closing velocity, Closest Point of Approach (`cpaDistanceMeters`), and Time-to-Collision (`ttcSeconds`) to classify threats into **`LOW RISK` / `MEDIUM RISK` / `HIGH RISK`**, triggering live `"Car VEH-... is coming closer"` V2V alerts, autonomous speed reduction, emergency braking with deadlock-free acyclic yielding, and dynamic alternative-route diversion.
+
+### 7. Cross-Platform Admin & Driver UI (White & Orange Flutter 3)
+- Responsive, overflow-safe Flutter 3 application across Windows Desktop, Chrome Web, and Android phones (360dp+), combining the **Admin Smart-City Command Hub** (Dashboard, AI Model Lab, XAI Center, Dynamic Trust Configurator, Police Command, Emergency Routing) and the **Live V2V Driver Simulation Cockpit** with configurable backend URL (`--dart-define=API_BASE_URL=...`) and USB `adb reverse` support.
 
 ---
 
-## 2. System Architecture
+## System Architecture
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────────┐
 │               FLUTTER 3 CROSS-PLATFORM FRONTEND (White & Orange)           │
 │  ┌────────────────────────────────┐  ┌──────────────────────────────────┐  │
 │  │ Admin Smart-City Command Hub   │  │ Driver / Live V2V Simulation UI  │  │
-│  │ • Command Center Dashboard     │  │ • Accident Prevention Mode       │  │
-│  │ • AI Model Lab (Real VeReMi    │  │ • Accident & Emergency Mode      │  │
+│  │ • Command Center Dashboard     │  │ • 4-Way Accident Prevention Mode │  │
+│  │ • AI Model Lab (Real VeReMi    │  │ • 4-Way Accident & Emergency Mode│  │
 │  │   Dataset Loader + Local Train)│  │ • Pinch-to-Zoom & Wheel Zoom Map │  │
 │  │ • TreeSHAP & LIME XAI Center   │  │ • Newest-First V2V / Alerts /    │  │
 │  │ • Dynamic Trust Configurator   │  │   Actions / Vehicles / Logs Feed │  │
@@ -82,50 +88,59 @@
 
 ---
 
-## 3. Core System Modules
+## VANET Traffic Simulation (4-Way Lanes, Same-Lane V2V & 10-Stage Emergency Response)
 
-TRAFFIX is organized into **8 modular subsystems**:
+Switch effortlessly between the two primary simulation modes from the **top header mode switcher** (Desktop) or the **`···` Simulation menu** (Mobile)—the active mode stays highlighted in **TRAFFIX Orange (`#E45D3F`)**, and clicking **Reset (`↻`)** restarts whichever mode is currently active while preserving your chosen V2V radius.
 
-### Module 1 — Software-Simulated Same-Lane Ad-Hoc V2V Communication Engine
-- **Simulated V2V Environment (No Physical RF Hardware):** Simulates IEEE 802.11p / C-V2X Basic Safety Message (BSM) exchanges entirely in software using dynamically calculated vehicle states (X/Y position, speed, heading, and Euclidean distance) rather than physical DSRC/C-V2X transceivers.
-- **Short-Range Configurable Radius:** Defaults to **`50m`** (clickable bottom KPI cycles **`35m / 50m / 75m / 100m`**) using real X/Y Euclidean distances so only genuinely nearby vehicles communicate.
-- **Same-Lane & Chowk-Approach Filtering:** Normal V2V links connect nearby vehicles traveling in the **same lane** (`headingDot >= 0.72`, lateral offset `<= 4.5m`)—preventing unrealistic diagonal lines across buildings or opposite lanes—while cross-road collision-avoidance alerts still fire at the chowk whenever paths converge.
-- **Automatic Connect / Disconnect & Live Proximity Updates:** Logs `V2V CONNECTED`, real-time distance/TTC BSM exchanges (`900ms` updates while approaching), bidirectional `COLLISION_WARNING` / `EMERGENCY_BRAKE`, `ACCIDENT PREVENTED`, and `V2V DISCONNECTED` in newest-first chronological order.
+### 1. 4-Way Chowk — Accident Prevention Mode (Proactive Same-Lane V2V & Alternative Routes)
 
-### Module 2 — Approaching Detection, Autonomous Braking & Dynamic Route Planning (`AutonomousSafetyController`)
-- **Vector CPA & TTC Math (`analyzePairApproach`):** Evaluates X/Y positions, speeds, and heading vectors to compute closing velocity, Closest Point of Approach (`cpaDistanceMeters`), and Time-to-Collision (`ttcSeconds`) without false alarms for opposing or diverging lanes.
-- **3-Tier Dynamic Risk Levels:**
-  - **`LOW RISK`:** Approaching vehicle detected with safe margin → V2V monitoring.
-  - **`MEDIUM RISK`:** Converging approach → bidirectional `COLLISION_WARNING`, amber flag, automatic speed reduction.
-  - **`HIGH RISK`:** Critical approach → flashing crimson `EMERGENCY_BRAKE`, full stop with wide visible clearance, followed by `ACCIDENT PREVENTED` once clear.
-- **Deadlock-Free, Overlap-Free Physics:** Realistic lane-proportional vehicles (`6.8m × 3.3m`), acyclic lower-ID-clears-first tie-breaking, opposing-lane immunity (`13m` lane spacing), and metric OBB-SAT collision detection (`SimCollisionMath.obbIntersects`).
-- **Dynamic Alternative Route Planning:** Approaching cars (`VEH-103`, `VEH-104`) automatically divert onto the **North / South Alternative Routes** with animated glowing emerald paths and `↪ ALT ROUTE CHOSEN` callouts.
+- **4-Way Multi-Lane Road Network:** Signalized 4-way chowk (`240m × 170m`) with North–South and East–West two-way divided lanes (`13m` lane separation), live cycling overhead gantry traffic lights (`6.5s` cycle + dilemma-zone safe-clear extension), zebra crosswalks, stop bars, 4 outer Alternative Bypass lanes (North, South, East, West), **Police Station (NW)**, and **Rescue 1122 Hospital (SE)**.
+- **Active Fleet (12 Moving Cars + 2 Stationed Emergency Units = 14 Vehicles):**
+  - **North & South Main Lanes:** `VEH-101` (N→S corridor) & `VEH-205` (S→N opposite lane)
+  - **East & West Main Lanes:** `VEH-102` (E→W corridor) & `VEH-206` (W→E opposite lane)
+  - **All 4 Quadrant Loops (keeping every road continuously active):** `VEH-201` (NW), `VEH-202` (NE), `VEH-203` (SE), `VEH-204` (SW)
+  - **Outer Bypasses & Dynamic Alternative Route Planners:** `VEH-103` (diverts to **North Alt Route**), `VEH-104` (diverts to **South Alt Route**), `VEH-207` (West Bypass), `VEH-208` (East Bypass)
+  - **Standing in Station Bays:** `POL-601` at Police Station (NW) & `AMB-701` at Rescue 1122 (SE)
+- **Live Same-Lane V2V & Coming-Closer Alerts:** Nearby same-lane cars within `50m` (and converging chowk approaches) dynamically connect (`V2V CONNECTED`), stream live proximity BSMs every `900ms` (`Car VEH-... is coming closer (24.3m, TTC 2.1s)`), trigger bidirectional `LOW → MEDIUM → HIGH RISK` warnings and emergency braking with wide visible spacing (`6.8m × 3.3m` vehicles, overlap-free & deadlock-free), log `ACCIDENT PREVENTED` and `V2V DISCONNECTED`, and divert `VEH-103` & `VEH-104` onto glowing animated emerald alternative routes (`↪ ALT ROUTE CHOSEN`).
 
-### Module 3 — Local VeReMi Dataset Pipeline & ML Misbehavior Detection (XGBoost + OOD Guard)
-- Auto-discovers any VeReMi `.csv` or `.zip` inside `dataset/` (including Kaggle's **3.19M-row** `veremi_extension_simple.csv`, Zenodo `balanced_veremi_dataset.csv`, or GitHub `modifiedat16.csv`), scans large multi-million-row CSVs in memory-safe `120k`-row chunks across the entire file, engineers all **21 kinematic features**, and trains fast histogram **XGBoost (`tree_method="hist"`) + `StandardScaler`** locally on **100,000 stratified rows** (`80,000 train / 20,000 test`, or full dataset with `--max-rows 0`).
-- Validates telemetry (`delta_t > 0`, finite values), flags **Out-of-Distribution (OOD)** inputs when $|z| > 6.0$, and classifies vehicles into **Normal**, **Suspicious**, or **Malicious**.
+### 2. 4-Way Intersection — Accident & Emergency Mode (Reactive 10-Stage Emergency Dispatch)
 
-### Module 4 — Explainable AI (XAI) Engine (TreeSHAP & Local LIME)
-- Computes exact **TreeSHAP** signed feature attributions and **Local Perturbation LIME** sensitivity weights alongside plain-English diagnostic reasons, vehicle plates, prediction history, and an interpretability disclaimer.
+Clearly separated from proactive prevention, this mode runs the complete **10-stage smart intersection accident lifecycle** with **10 moving road vehicles** (`VEH-101`, `VIO-901`, `VEH-102`, `VEH-201..207`) + `POL-601` (Police Station) + `AMB-701` (Rescue 1122):
 
-### Module 5 — Configurable Dynamic Trust Management Engine (0–100)
-- Runtime-configurable composite trust formula (`PUT /api/v1/trust/config`):
-  $$T = 0.40\,D + 0.30\,H + 0.20\,C + 0.10\,X$$
-  with exponential time decay ($w(t) = 0.5^{\Delta t / t_{1/2}}$), legitimate compliance rewards, uncertainty penalty caps, and an auditable trust history.
-- Every live `/api/v1/prediction/analyze` response returns the exact backend `trust_score_before`, `trust_score`, and $\Delta\text{Trust} = \text{Trust}_{\text{after}} - \text{Trust}_{\text{before}}$ (`trust_delta`) directly from `TrustEngine`, rendered alongside `BEFORE / ΔTRUST / AFTER / STATUS` in the AI Model Lab.
+1. **Normal Signal Operation:** N→S is **GREEN** (`VEH-101` passes); E→W is **RED** (`VEH-102` stops cleanly behind the stop bar); `POL-601` & `AMB-701` stand by in NW & SE bays.
+2. **Red-Light Violation Detection (ANPR):** `VIO-901` (`LEA-9019`) crosses the E→W red stop bar at `64 km/h`; simulated ANPR captures its plate and alerts Police Station.
+3. **Automatic Accident Detection (OBB-SAT):** Deterministic collision between `VIO-901` and `VEH-101`; both freeze with impact flash and hazard boundary.
+4. **Automatic Police Station Dispatch (NW):** Police Station roof LED updates (`REPORT RECEIVED` → `LEA-9019 – POLICE CUSTODY` → `FIR FILED – IN CUSTODY`); `POL-601` dispatches from NW bay.
+5. **Rescue 1122 SOS Dispatch (SE):** Rescue 1122 roof LED updates (`SOS ALERT RECEIVED` → `ASSISTING VEH-101` → `RESCUE COMPLETE`); `AMB-701` dispatches from SE bay along a separate non-crossing route.
+6. **Emergency Green Wave Signal Control:** Grants GREEN priority to dispatched emergency vehicles while holding conflicting axes RED.
+7. **5-Minute Road Blockage Alert & Bypass Rerouting:** Starts live `05:00` countdown and diverts `VEH-201` & `VEH-202` clockwise onto the outer bypass ring (`Road Blocked 5m · Alt Route ↪`).
+8. **Speed Reduction Warnings:** Approaching cars on all 4 main approaches (`VEH-203..206`) display `⚠ Incident Occurred · Slow Down ↓`, illuminate brake lights, and stop cleanly before the intersection.
+9. **Overlap-Free Escort & Dual-Bay Parking:** `POL-601` escorts `VIO-901` into Police Station Bay 2; `AMB-701` transports `VEH-101` into Rescue 1122 Bay 2.
+10. **Road Clearance & Traffic Restoration:** Warnings lift, blockage timer clears, normal traffic signals resume, and logs confirm **`ACCIDENT CLEARED – NORMAL TRAFFIC RESUMED`**.
 
-### Module 6 — Cryptographic Emergency Authentication & Police Command
-- Issues and verifies expiring **HMAC-SHA256** emergency tokens (`VNT1.<payload>.<hmac_sha256>`) using constant-time `hmac.compare_digest`. Rejects unverified sirens and logs reports to `/police-command`.
+### 3. White & Orange Desktop / Mobile UI & Multi-Touch Zoom Controls
 
-### Module 7 — Emergency Corridor & Detour Routing Solver (A\* & Dijkstra)
-- NetworkX graph solver supporting **A\* Heuristic** and **Dijkstra** routing with ranked alternative corridors, distance/ETA estimates, and congestion weights around road blockages.
+- **Signature White + Warm Orange (`#E45D3F`) Theme:** Clean light dashboard across both Desktop (`>= 900px`) and Mobile (`< 900px`).
+- **Desktop Workspace:**
+  - **Top Header:** `TRAFFIX` brand mark, live **`V2V network active`** status pill, highlighted **`Accident Prevention Mode | Accident & Emergency Mode`** switcher, Pause/Reset, and `Simulation ▾` dropdown.
+  - **Unobstructed Map Canvas:** Clean 4-way road map with compact top-right camera buttons (`Follow/Fit`, `+`, `-`).
+  - **Right-Side 3-Tab Panel (`Live status | Vehicles | Logs`):** Newest-first chronological message feeds with **`V2V | Alerts | Actions`** filters (including approaching, collision warning, emergency braking, and accident prevented events right inside `V2V`), expandable vehicle telemetry/peer cards, and full System Timeline + `OBU` packet inspector.
+  - **Bottom KPI Footer Bar:** `Total vehicles`, `V2V connections`, `Collision risk`, `Simulation time`, clickable **`V2V radius`** (`35m / 50m / 75m / 100m`), and live status banner.
+- **Mobile Map-First Layout:** Minimal header (`← Intersection · TRAFFIX · V2V N · ···`), unobstructed map canvas, overflow-safe `DraggableScrollableSheet` summary card (`Risk`, `TTC`, `Vehicles · V2V links · Time`, `Messages | Vehicles | Logs` pills), and rounded `···` Simulation bottom sheet.
+- **Multi-Touch & Pointer Zoom:** **Two-finger pinch-to-zoom** + 1/2-finger drag panning, **double-tap zoom** (`1.0× ↔ 2.0×`), and **mouse-wheel / trackpad scroll zoom**.
 
-### Module 8 — Cross-Platform White & Orange Admin & Driver UI
-- Responsive, overflow-safe Flutter 3 UI across Windows Desktop, Chrome Web, and Android phones (360dp+), with configurable backend URL (`--dart-define=API_BASE_URL=...`) and USB `adb reverse` support.
+### 4. Additional Guided Security Demo Scenarios
+
+Also available under **`Simulation ▾`** (Desktop) or **`··· → Scenarios`** (Mobile):
+- **Calm Smart Traffic Corridor** (4-Road Smart Circle Hub)
+- **Rear-Risk Autonomous Speed-Up (`↑`)**
+- **Fake-Msg Roamer + Police Dispatch (`ROG-901`)**
+- **Verified Ambulance Green Corridor (HMAC-SHA256 + A\*)**
+- **Fake Emergency Siren Rejection**
 
 ---
 
-## 4. VeReMi Dataset & Local ML Training Pipeline (50,000–100,000+ Rows)
+## VeReMi Dataset & Local ML Training Pipeline (50,000–100,000+ Rows)
 
 All dataset ingestion, feature engineering, training, and held-out evaluation run **directly inside this project**—no external Google Colab notebook is required.
 
@@ -158,59 +173,7 @@ All dataset ingestion, feature engineering, training, and held-out evaluation ru
 
 ---
 
-## 5. Simulation Deep Dive & User Interface
-
-Switch effortlessly between the two primary simulation modes from the **top header mode switcher** (Desktop) or the **`···` Simulation menu** (Mobile)—the active mode stays highlighted in **TRAFFIX Orange (`#E45D3F`)**, and clicking **Reset (`↻`)** restarts whichever mode is currently active while preserving your chosen V2V radius.
-
-### 5.1 Accident Prevention Mode (4-Way Chowk, Same-Lane V2V & Alternative Routes)
-
-- **Map:** 4-Way signalized chowk (`240m × 170m`) with live cycling overhead gantry traffic lights (`6.5s` cycle + dilemma-zone safe-clear extension), zebra crosswalks, stop bars, 4 outer Alternative Bypass roads, **Police Station (NW)**, and **Rescue 1122 (SE)**.
-- **Active Fleet (12 Moving Cars + 2 Stationed Emergency Units = 14 Vehicles):**
-  - **North & South Main Roads:** `VEH-101` (N→S full corridor) & `VEH-205` (S→N opposite phase)
-  - **East & West Main Roads:** `VEH-102` (E→W full corridor) & `VEH-206` (W→E opposite phase)
-  - **All 4 Quadrant Loops (keeping every single road populated continuously):** `VEH-201` (NW), `VEH-202` (NE), `VEH-203` (SE), `VEH-204` (SW)
-  - **Outer Bypasses & Dynamic Alternative Route Planners:** `VEH-103` (diverts to **North Alt Route**), `VEH-104` (diverts to **South Alt Route**), `VEH-207` (West Bypass), `VEH-208` (East Bypass)
-  - **Standing in Station Bays:** `POL-601` at Police Station (NW) & `AMB-701` at Rescue 1122 (SE)
-- **Live Behavior:** Nearby same-lane cars within `50m` dynamically connect and stream live distance/TTC V2V telemetry; converging vehicles trigger `LOW → MEDIUM → HIGH RISK` warnings and autonomous braking with wide visible spacing; `VEH-103` & `VEH-104` illuminate glowing animated emerald alternative routes (`↪ ALT ROUTE CHOSEN`).
-
-### 5.2 Accident & Emergency Mode (10-Stage Smart Traffic & Emergency Response)
-
-Runs the complete **10-stage smart intersection accident lifecycle** with **10 moving road vehicles** (`VEH-101`, `VIO-901`, `VEH-102`, `VEH-201..207`) + `POL-601` (Police Station) + `AMB-701` (Rescue 1122):
-
-1. **Normal Signal Operation:** N→S is **GREEN** (`VEH-101` passes); E→W is **RED** (`VEH-102` approaches and stops behind stop bar); `POL-601` & `AMB-701` stand by in NW & SE bays.
-2. **Red-Light Violation Detection (ANPR):** `VIO-901` (`LEA-9019`) crosses the E→W red stop bar at `64 km/h`; ANPR captures its plate and alerts Police Station.
-3. **Automatic Accident Detection (OBB-SAT):** Deterministic collision between `VIO-901` and `VEH-101`; both freeze with impact flash and hazard boundary.
-4. **Automatic Police Station Dispatch (NW):** Police Station roof LED updates (`REPORT RECEIVED` → `LEA-9019 – POLICE CUSTODY` → `FIR FILED – IN CUSTODY`); `POL-601` dispatches from NW bay.
-5. **Rescue 1122 SOS Dispatch (SE):** Rescue 1122 roof LED updates (`SOS ALERT RECEIVED` → `ASSISTING VEH-101` → `RESCUE COMPLETE`); `AMB-701` dispatches from SE bay along a separate non-crossing route.
-6. **Emergency Green Wave Signal Control:** Grants GREEN priority to dispatched emergency vehicles while holding conflicting axes RED.
-7. **5-Minute Road Blockage Alert & Bypass Rerouting:** Starts live `05:00` countdown and diverts `VEH-201` & `VEH-202` clockwise onto the outer bypass ring (`Road Blocked 5m · Alt Route ↪`).
-8. **Speed Reduction Warnings:** Approaching cars on all 4 main approaches (`VEH-203..206`) display `⚠ Incident Occurred · Slow Down ↓`, illuminate brake lights, and stop cleanly before the intersection.
-9. **Overlap-Free Escort & Dual-Bay Parking:** `POL-601` escorts `VIO-901` into Police Station Bay 2; `AMB-701` transports `VEH-101` into Rescue 1122 Bay 2.
-10. **Road Clearance & Traffic Restoration:** Warnings lift, blockage timer clears, normal traffic signals resume, and logs confirm **`ACCIDENT CLEARED – NORMAL TRAFFIC RESUMED`**.
-
-### 5.3 White & Orange Desktop / Mobile UI & Pinch-to-Zoom Controls
-
-- **Signature White + Warm Orange (`#E45D3F`) Theme:** Clean light dashboard across both Desktop (`>= 900px`) and Mobile (`< 900px`).
-- **Desktop Workspace:**
-  - **Top Header:** `TRAFFIX` brand mark, live **`V2V network active`** status pill, highlighted **`Accident Prevention Mode | Accident & Emergency Mode`** switcher, Pause/Reset, and `Simulation ▾` dropdown.
-  - **Unobstructed Map Canvas:** Clean road map with zero floating status/legend clutter—only compact top-right camera buttons (`Follow/Fit`, `+`, `-`).
-  - **Right-Side 3-Tab Panel (`Live status | Vehicles | Logs`):** Newest-first chronological message feeds with **`V2V | Alerts | Actions`** filters (no redundant `All` clutter), expandable vehicle telemetry/peer cards, and full System Timeline + `OBU` packet inspector.
-  - **Bottom KPI Footer Bar:** `Total vehicles`, `V2V connections`, `Collision risk`, `Simulation time`, clickable **`V2V radius`** (`35m / 50m / 75m / 100m`), and live status banner.
-- **Mobile Map-First Layout:** Minimal header (`← Intersection · TRAFFIX · V2V N · ···`), unobstructed map canvas, overflow-safe `DraggableScrollableSheet` summary card (`Risk`, `TTC`, `Vehicles · V2V links · Time`, `Messages | Vehicles | Logs` pills), and rounded `···` Simulation bottom sheet.
-- **Multi-Touch & Pointer Zoom:** **Two-finger pinch-to-zoom** + 1/2-finger drag panning, **double-tap zoom** (`1.0× ↔ 2.0×`), and **mouse-wheel / trackpad scroll zoom**.
-
-### 5.4 Additional Guided Security Demo Scenarios
-
-Also available under **`Simulation ▾`** (Desktop) or **`··· → Scenarios`** (Mobile):
-- **Calm Smart Traffic Corridor** (4-Road Smart Circle Hub)
-- **Rear-Risk Autonomous Speed-Up (`↑`)**
-- **Fake-Msg Roamer + Police Dispatch (`ROG-901`)**
-- **Verified Ambulance Green Corridor (HMAC-SHA256 + A\*)**
-- **Fake Emergency Siren Rejection**
-
----
-
-## 6. Key Files — What Happens in Each File
+## Key Files — What Happens in Each File
 
 | Layer | File Path | What Happens Inside |
 | :--- | :--- | :--- |
@@ -229,7 +192,7 @@ Also available under **`Simulation ▾`** (Desktop) or **`··· → Scenarios`*
 
 ---
 
-## 7. Technology Stack
+## Technology Stack
 
 | Domain | Technologies |
 | :--- | :--- |
@@ -242,7 +205,7 @@ Also available under **`Simulation ▾`** (Desktop) or **`··· → Scenarios`*
 
 ---
 
-## 8. REST & WebSocket API Reference
+## REST & WebSocket API Reference
 
 All REST endpoints are served under `/api/v1` (interactive Swagger UI at `http://127.0.0.1:8000/docs`):
 
@@ -267,7 +230,7 @@ All REST endpoints are served under `/api/v1` (interactive Swagger UI at `http:/
 
 ---
 
-## 9. Complete Commands — Dataset Training, Backend, Frontend, Mobile & Testing
+## Complete Commands — Dataset Training, Backend, Frontend, Mobile & Testing
 
 ### Prerequisites
 - **Python 3.10+** (with `pip`)
@@ -355,7 +318,7 @@ git push origin main
 
 ---
 
-## 10. Project Directory Structure
+## Project Directory Structure
 
 ```text
 VANET/
@@ -389,6 +352,6 @@ VANET/
 
 ---
 
-## 11. License
+## License
 
 This project is licensed under the MIT License — see [LICENSE](LICENSE) for details.
