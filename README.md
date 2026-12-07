@@ -1,4 +1,4 @@
-# TRAFFIX: AI-Enabled VANET Cybersecurity, Dynamic Trust Management, Explainable Misbehavior Detection & Smart Traffic Simulation System
+# TRAFFIX: An Explainable and Adaptive Security Platform for Vehicular Ad-Hoc Networks
 
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat&logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.109+-009688?style=flat&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
