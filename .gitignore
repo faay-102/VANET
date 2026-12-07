@@ -36,6 +36,14 @@ wheels/
 .coverage
 htmlcov/
 
+# React / Vite / Node.js Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+npm-debug.log*
+
 # Flutter / Dart / Pub / Android APK
 *.apk
 VANET_Security_App.apk
@@ -73,7 +81,11 @@ Thumbs.db
 
 # Secrets & Transient logs
 *serviceAccountKey*.json
-backend/trust_history/SMOKE_*
+backend/.local_secrets.json
+backend/trust_history/
+backend/*.db
+backend/*.db-wal
+backend/*.db-shmSMOKE_*
 backend/trust_history/TEST_*
 backend/models/*backup*
 ai/models/*backup*

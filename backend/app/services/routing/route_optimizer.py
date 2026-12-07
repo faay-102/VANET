@@ -10,12 +10,12 @@ from app.services.routing.dijkstra import DijkstraPathfinder
 from app.services.routing.astar import AStarPathfinder
 from app.services.routing.eta_estimator import ETAEstimator
 from app.services.routing.accident_analyzer import AccidentAnalyzer
-from app.services.routing.route_config import SAHIWAL_NODE_METADATA
+from app.services.routing.route_config import SIM_NODE_METADATA
 
 
 class RouteOptimizer:
     """
-    Orchestration class executing Dijkstra and A* routing models on Sahiwal's city graph,
+    Orchestration class executing Dijkstra and A* routing models on the simulated urban road graph,
     accounting for accidents and congestion, and returning ranked route alternatives
     with estimated distances and ETAs.
     """
@@ -70,7 +70,7 @@ class RouteOptimizer:
                 alternatives.append({
                     "path": alt_path,
                     "path_names": [
-                        SAHIWAL_NODE_METADATA.get(n, {}).get("short_name", n)
+                        SIM_NODE_METADATA.get(n, {}).get("short_name", n)
                         for n in alt_path
                     ],
                     "distance_km": round(float(alt_len), 2),

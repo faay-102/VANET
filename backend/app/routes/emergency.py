@@ -20,7 +20,7 @@ class EmergencyVehicleRegisterSchema(BaseModel):
     registration_number: str
     operator_name: str
     status: str = "Active"
-    location: Dict[str, float] = Field({"x": 73.1114, "y": 30.6682})
+    location: Dict[str, float] = Field({"x": 0.0, "y": 0.0})
 
 
 class IssueTokenPayload(BaseModel):

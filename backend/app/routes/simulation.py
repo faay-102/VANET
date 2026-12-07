@@ -42,8 +42,8 @@ class AttackBroadcastPayload(BaseModel):
     attack_type: str
     gps_lat: float
     gps_lng: float
-    road_name: str = "GT Road (N-5)"
-    area_name: str = "Mission Chowk Area"
+    road_name: str = "North Arterial Blvd"
+    area_name: str = "Central Hub Zone"
     trust_score: float = 18.0
     confidence: float = 95.0
     verification_status: str = "VERIFIED_AUTHORITY"
@@ -59,8 +59,8 @@ class PoliceReportPayload(BaseModel):
     misbehavior_type: str
     gps_lat: float
     gps_lng: float
-    road_name: str = "GT Road (N-5)"
-    area_name: str = "Mission Chowk Area"
+    road_name: str = "North Arterial Blvd"
+    area_name: str = "Central Hub Zone"
     evidence: str = ""
     assigned_unit: str = "POL-601"
     dispatch_status: str = "DISPATCHED"
@@ -75,8 +75,8 @@ class SimulationAccidentPayload(BaseModel):
     collision_model: str = "OBB_SAT_SIM_SPACE"
     gps_lat: float
     gps_lng: float
-    road_name: str = "High Street"
-    area_name: str = "Mission Chowk Area"
+    road_name: str = "East Central Ave"
+    area_name: str = "Central Hub Zone"
     severity: str = "Critical"
     notified_vehicles_count: int = 0
     police_notified: bool = True

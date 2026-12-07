@@ -1,37 +1,32 @@
 import sys
 import os
+import tempfile
 import pytest
 
-# Ensure root backend dir is in sys.path
-backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if backend_dir not in sys.path:
-    sys.path.insert(0, backend_dir)
+# Isolate pytest runs onto a fresh temporary SQLite DB before importing app.main
+os.environ.setdefault(
+    "VANET_SQLITE_PATH",
+    os.path.join(tempfile.gettempdir(), f"traffix_pytest_{os.getpid()}.db"),
+)
 
-from unittest.mock import AsyncMock, MagicMock
+# Ensure root backend dir and project root (`ai/` package) are in sys.path
+backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+project_root = os.path.dirname(backend_dir)
+for _p in (backend_dir, project_root):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
 from httpx import AsyncClient
 from app.main import app
-from app.dependencies.database import get_db
+
 
 @pytest.fixture(scope="session")
 def anyio_backend():
     return "asyncio"
 
+
 @pytest.fixture
 async def client():
-    """
-    Overrides get_db session dependency to provide a mock database
-    execution context, ensuring tests do not rely on local databases.
-    """
-    async def override_get_db():
-        mock_db = AsyncMock()
-        mock_result = MagicMock()
-        # Mocking database connection test "SELECT 1" -> scalar() returns 1
-        mock_result.scalar.return_value = 1
-        mock_db.execute.return_value = mock_result
-        yield mock_db
-
     from httpx import ASGITransport
-    app.dependency_overrides[get_db] = override_get_db
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         yield ac
-    app.dependency_overrides.clear()

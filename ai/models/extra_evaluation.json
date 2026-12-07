@@ -1,0 +1,214 @@
+{
+  "xgb|Random split|21 features": {
+    "accuracy": 0.97055,
+    "precision": 0.9985443959243085,
+    "recall": 0.9288527818808469,
+    "f1": 0.9624386199859702,
+    "roc_auc": 0.9757674556499553,
+    "fpr": 0.0009262377905018525,
+    "tn": 11865,
+    "fp": 11,
+    "fn": 578,
+    "tp": 7546
+  },
+  "xgb|Random split|17 features (no absolute position)": {
+    "accuracy": 0.96615,
+    "precision": 0.9983937893186989,
+    "recall": 0.9181437715411127,
+    "f1": 0.9565886502084001,
+    "roc_auc": 0.9617024450422293,
+    "fpr": 0.0010104412260020209,
+    "tn": 11864,
+    "fp": 12,
+    "fn": 665,
+    "tp": 7459
+  },
+  "xgb|Sender-grouped split|21 features": {
+    "accuracy": 0.9743074282912478,
+    "precision": 0.9993914313534566,
+    "recall": 0.9405498281786941,
+    "f1": 0.9690782485542311,
+    "roc_auc": 0.9794061252736646,
+    "fpr": 0.0004286326618088298,
+    "tn": 11660,
+    "fp": 5,
+    "fn": 519,
+    "tp": 8211
+  },
+  "xgb|Sender-grouped split|17 features (no absolute position)": {
+    "accuracy": 0.9713164991419465,
+    "precision": 0.9986531161993388,
+    "recall": 0.9342497136311569,
+    "f1": 0.9653784695508079,
+    "roc_auc": 0.9699416264179125,
+    "fpr": 0.0009429918559794256,
+    "tn": 11654,
+    "fp": 11,
+    "fn": 574,
+    "tp": 8156
+  },
+  "cv|21 features": {
+    "f1": 0.9641426410499688,
+    "recall": 0.9317602540846466,
+    "auc": 0.9759214617631343
+  },
+  "cv|17 features (no absolute position)": {
+    "f1": 0.9586526158734248,
+    "recall": 0.9215524761689027,
+    "auc": 0.9624956416664681
+  },
+  "per_class_recall": {
+    "1": {
+      "name": "Constant position",
+      "n": 299,
+      "recall": 1.0
+    },
+    "2": {
+      "name": "Constant position offset",
+      "n": 233,
+      "recall": 0.0
+    },
+    "3": {
+      "name": "Random position",
+      "n": 310,
+      "recall": 1.0
+    },
+    "4": {
+      "name": "Random position offset",
+      "n": 284,
+      "recall": 0.9929577464788732
+    },
+    "5": {
+      "name": "Constant speed",
+      "n": 282,
+      "recall": 0.9893617021276596
+    },
+    "6": {
+      "name": "Constant speed offset",
+      "n": 284,
+      "recall": 0.9929577464788732
+    },
+    "7": {
+      "name": "Random speed",
+      "n": 250,
+      "recall": 0.996
+    },
+    "8": {
+      "name": "Random speed offset",
+      "n": 244,
+      "recall": 0.9590163934426229
+    },
+    "9": {
+      "name": "Disruptive",
+      "n": 191,
+      "recall": 0.8272251308900523
+    },
+    "10": {
+      "name": "Data replay",
+      "n": 250,
+      "recall": 0.988
+    },
+    "11": {
+      "name": "DoS",
+      "n": 282,
+      "recall": 0.7588652482269503
+    },
+    "12": {
+      "name": "DoS random",
+      "n": 279,
+      "recall": 0.5017921146953405
+    },
+    "13": {
+      "name": "DoS disruptive",
+      "n": 800,
+      "recall": 1.0
+    },
+    "14": {
+      "name": "Data replay sybil",
+      "n": 1018,
+      "recall": 1.0
+    },
+    "15": {
+      "name": "Traffic congestion sybil",
+      "n": 1021,
+      "recall": 1.0
+    },
+    "16": {
+      "name": "DoS random sybil",
+      "n": 1284,
+      "recall": 1.0
+    },
+    "17": {
+      "name": "DoS disruptive sybil",
+      "n": 303,
+      "recall": 0.735973597359736
+    },
+    "18": {
+      "name": "Unknown",
+      "n": 600,
+      "recall": 1.0
+    },
+    "19": {
+      "name": "Unknown",
+      "n": 516,
+      "recall": 1.0
+    }
+  },
+  "baseline|XGBoost (report model)": {
+    "accuracy": 0.9713164991419465,
+    "precision": 0.9986531161993388,
+    "recall": 0.9342497136311569,
+    "f1": 0.9653784695508079,
+    "roc_auc": 0.9699416264179125,
+    "fpr": 0.0009429918559794256,
+    "tn": 11654,
+    "fp": 11,
+    "fn": 574,
+    "tp": 8156,
+    "fit_eval_sec": 1.31
+  },
+  "baseline|Random Forest": {
+    "accuracy": 0.9711694042657514,
+    "precision": 0.9986526212640863,
+    "recall": 0.9339060710194731,
+    "f1": 0.9651947436959868,
+    "roc_auc": 0.9695731643548491,
+    "fpr": 0.0009429918559794256,
+    "tn": 11654,
+    "fp": 11,
+    "fn": 577,
+    "tp": 8153,
+    "fit_eval_sec": 9.39
+  },
+  "baseline|Logistic Regression": {
+    "accuracy": 0.9314047560676636,
+    "precision": 0.9902367259596094,
+    "recall": 0.8481099656357388,
+    "f1": 0.9136792743876103,
+    "roc_auc": 0.961390885983221,
+    "fpr": 0.006258036862408916,
+    "tn": 11592,
+    "fp": 73,
+    "fn": 1326,
+    "tp": 7404,
+    "fit_eval_sec": 0.57
+  },
+  "baseline|LightGBM": {
+    "accuracy": 0.971120372640353,
+    "precision": 0.9986524562048267,
+    "recall": 0.9337915234822451,
+    "f1": 0.9651334872432369,
+    "roc_auc": 0.9694653580850284,
+    "fpr": 0.0009429918559794256,
+    "tn": 11654,
+    "fp": 11,
+    "fn": 578,
+    "tp": 8152,
+    "fit_eval_sec": 12.47
+  },
+  "precision_at_1pct": 0.9091517545080968,
+  "precision_at_5pct": 0.9811830765360986,
+  "precision_at_10pct": 0.9909975635392729,
+  "precision_at_20pct": 0.9959788057140907,
+  "precision_at_40pct": 0.9984882527494053
+}

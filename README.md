@@ -2,7 +2,8 @@
 
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat&logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.109+-009688?style=flat&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?style=flat&logo=flutter&logoColor=white)](https://flutter.dev/)
+[![React](https://img.shields.io/badge/React-18-61DAFB?style=flat&logo=react&logoColor=black)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![XGBoost](https://img.shields.io/badge/XGBoost-2.0+-EB5424?style=flat&logoColor=white)](https://xgboost.readthedocs.io/)
 [![SHAP](https://img.shields.io/badge/SHAP-TreeExplainer-FF6F00?style=flat&logoColor=white)](https://shap.readthedocs.io/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -11,9 +12,9 @@
 
 ## Project Overview
 
-**TRAFFIX** is an end-to-end **AI-Enabled Vehicular Ad Hoc Network (VANET)** platform combining a **Python FastAPI + XGBoost/XAI backend** with a **cross-platform Flutter 3 frontend** (Windows Desktop, Chrome Web, and Android). It integrates machine-learning misbehavior detection, TreeSHAP/LIME explainability, dynamic trust management, cryptographic emergency authentication, A\*/Dijkstra detour routing, and an interactive 4-way VANET traffic & emergency response simulator.
+**TRAFFIX** is an end-to-end **AI-Enabled Vehicular Ad Hoc Network (VANET)** cybersecurity and traffic intelligence platform combining a **Python FastAPI + SQLite + XGBoost/XAI backend** with a **React 18 + TypeScript + Vite + Tailwind CSS web frontend**. It integrates machine-learning misbehavior detection, TreeSHAP & Local LIME explainability, configurable 4-factor dynamic trust management, HMAC-SHA256 cryptographic emergency authentication, A\*/Dijkstra detour routing, and an interactive 20 Hz **V2V Simulator** with autonomous collision prevention and 10-stage emergency response.
 
-> **Simulation Scope Note:** All vehicle-to-vehicle (V2V) messaging, BSM exchanges, traffic signals, and emergency dispatches run in a **software-simulated Ad-Hoc VANET environment** driven by dynamic X/Y distance, speed, heading, and Time-to-Collision (TTC) math—**not** physical DSRC/C-V2X radio hardware. Live FastAPI ML/XAI/Trust predictions (`LIVE FASTAPI`) are always visually distinguished from the offline fallback (`LOCAL SURROGATE`).
+> **Backend & Simulation Scope Note:** All authentication, analytics KPIs, XGBoost misbehavior predictions, TreeSHAP/LIME explanations, dynamic trust scores/configs, road network topology, A\*/Dijkstra routing, emergency tokens, and police dossiers are served **exclusively from the live FastAPI backend** (no offline mock/surrogate data). Vehicle movement, radio-range V2V exchanges, traffic signals, and OBB-SAT crash detection run in a **20 Hz software-simulated VANET environment** and automatically persist accidents and police dispatches to FastAPI.
 
 ---
 
@@ -22,30 +23,35 @@
 TRAFFIX is organized into **7 modular subsystems**:
 
 ### 1. ML Misbehavior Detection Engine (XGBoost + OOD Guard)
-- Evaluates 21 consecutive-BSM kinematic features with a trained histogram **XGBoost (`tree_method="hist"`)** classifier and `StandardScaler`.
-- Validates telemetry (`delta_t > 0`, finite values), flags **Out-of-Distribution (OOD)** inputs when $|z| > 6.0$, guards `/model-info` against stale evaluation metrics via timestamp freshness checks, and classifies vehicles into **Normal**, **Suspicious**, or **Malicious**.
+- Evaluates 21 consecutive-BSM kinematic features with a trained histogram **XGBoost (`tree_method="hist"`)** classifier and `StandardScaler` trained on the Kaggle VeReMi dataset.
+- Validates telemetry (`delta_t > 0`, finite values), flags **Out-of-Distribution (OOD)** inputs when $|z| > 6.0$, verifies `/model-info` evaluation metrics freshness, and classifies vehicles into **Normal**, **Suspicious**, or **Malicious**.
 
 ### 2. Explainable AI (XAI) Engine (TreeSHAP & Local LIME)
-- Computes exact **TreeSHAP** signed feature attributions and **Local Perturbation LIME** sensitivity weights per prediction alongside plain-English diagnostic reasons, vehicle license plates, prediction history, and an interpretability disclaimer.
+- Computes exact **TreeSHAP** signed feature attributions and **Local Perturbation LIME** (`+0.1σ`) sensitivity weights per prediction alongside plain-English diagnostic rationales, vehicle plates, persisted history, and an interpretability disclaimer.
 
-### 3. Configurable Dynamic Trust Management Engine (0–100 & Exact $\Delta\text{Trust}$)
+### 3. Configurable Dynamic Trust Management Engine (0–100 & Exact ΔTrust)
 - Runtime-configurable composite trust formula (`PUT /api/v1/trust/config`):
   $$T = 0.40\,D + 0.30\,H + 0.20\,C + 0.10\,X$$
-  combining Direct Observation ($D$), Historical Behavior with exponential time decay ($H$, $w(t) = 0.5^{\Delta t / t_{1/2}}$), Communication Consistency ($C$), and XAI Severity ($X$), with legitimate compliance rewards, uncertainty penalty caps, and an auditable trust history.
-- Every live `/api/v1/prediction/analyze` response returns the exact backend `trust_score_before`, `trust_score`, and $\Delta\text{Trust} = \text{Trust}_{\text{after}} - \text{Trust}_{\text{before}}$ (`trust_delta`), displayed as **`BEFORE · ΔTRUST · AFTER · STATUS`** in the AI Model Lab.
+  combining Direct Observation ($D$), Historical Behavior with exponential time decay ($H$, $w(t) = 0.5^{\Delta t / t_{1/2}}$), Communication Consistency ($C$), and XAI Severity ($X$), with compliance recovery, uncertainty penalty caps, and a full audit log.
+- Every live `/api/v1/prediction/analyze` response returns exact `trust_score_before`, `trust_score`, and `trust_delta`.
 
 ### 4. Cryptographic Emergency Authentication (HMAC-SHA256) & Police Command
-- Issues and verifies expiring **HMAC-SHA256** emergency tokens (`VNT1.<payload>.<hmac_sha256>`) using constant-time `hmac.compare_digest`. Rejects unverified sirens and logs security/violation reports to `/police-command`.
+- Issues and verifies expiring **HMAC-SHA256** emergency credentials (`VNT1.<payload>.<hmac_sha256>`) using constant-time `hmac.compare_digest`. Rejects forged sirens and logs violation dossiers to the Police Command center.
 
 ### 5. Emergency Corridor & Detour Routing Solver (A\* & Dijkstra)
-- NetworkX graph solver supporting **A\* Heuristic** and **Dijkstra** routing with ranked alternative corridors, distance/ETA estimates, and congestion weights around road blockages.
+- NetworkX weighted urban road graph (`A` Police HQ through `F` General Hospital, weighted `40%` distance / `40%` congestion / `20%` risk) supporting **A\* Heuristic** and **Dijkstra** shortest-path routing with iterative single-edge removal for ranked alternative detours around blocked roads.
 
-### 6. Software-Simulated Ad-Hoc V2V & Autonomous Safety Controller
-- **Dynamic Short-Range V2V Mesh:** Connects nearby same-lane vehicles (`headingDot >= 0.72`, lateral offset `<= 4.5m`) and converging chowk hazard pairs inside a configurable short-range V2V radius (default **`50m`**, selectable **`35m / 50m / 75m / 100m`**).
-- **Vector CPA & TTC Math (`AutonomousSafetyController`):** Computes closing velocity, Closest Point of Approach (`cpaDistanceMeters`), and Time-to-Collision (`ttcSeconds`) to classify threats into **`LOW RISK` / `MEDIUM RISK` / `HIGH RISK`**, triggering live `"Car VEH-... is coming closer"` V2V alerts, autonomous speed reduction, emergency braking with deadlock-free acyclic yielding, and dynamic alternative-route diversion.
+### 6. Software-Simulated 20 Hz V2V Simulator & Autonomous Safety Controller
+- **Dynamic Short-Range V2V Mesh:** Dynamically links vehicles within a selectable radio radius (`35m / 50m / 75m / 100m`, sorted closest-first) with animated broadcast waves and live distance/TTC indicators.
+- **Collision-Free Traffic Physics:** Vector CPA/TTC threat scoring (`LOW / MEDIUM / HIGH RISK`), same-lane IDM headway braking, main-avenue priority over bypass crossers, 1.2s anti-stall clearance, one-way clockwise outer arterial ring roads, glowing emerald inner bypasses, and metric `4.6m × 2.0m` OBB-SAT collision detection.
+- **Two Dedicated Modes:**
+  1. **Accident Prevention Mode:** 16 active vehicles continuously flowing across main avenues, outer city rings, and emerald bypasses with live V2V warnings, autonomous braking, and attack injection (`Fake Roamer`, `Fake Siren`, `Rumor`).
+  2. **Accident & Emergency Mode (10-Stage Lifecycle):** Red-light violation ANPR capture (`VIO-901`) → OBB-SAT collision with `VEH-101` → automatic Police (`POL-601`, NW Bay 1) & Rescue 1122 (`AMB-701`, SE Bay 1) dispatch → Emergency Green Wave → 5-minute road blockage rerouting → escort into Bay 2 → full road clearance.
 
-### 7. Cross-Platform Admin & Driver UI (White & Orange Flutter 3)
-- Responsive, overflow-safe Flutter 3 application across Windows Desktop, Chrome Web, and Android phones (360dp+), combining the **Admin Smart-City Command Hub** (Dashboard, AI Model Lab, XAI Center, Dynamic Trust Configurator, Police Command, Emergency Routing) and the **Live V2V Driver Simulation Cockpit** with configurable backend URL (`--dart-define=API_BASE_URL=...`) and USB `adb reverse` support.
+### 7. Role-Based React + TypeScript Web Platform (Admin & Driver Portals)
+- Clean **Dark Slate Charcoal Sidebar + White Workspace + Sunset Orange (`#F97316`)** UI with strict RBAC and single-active navigation:
+  - **Admin Portal (8 Screens):** `Command Hub`, `V2V Simulator`, `AI Model Lab`, `XAI Explanations`, `Dynamic Trust`, `Emergency & Routing`, `Police & Reports`, `Driver OBU View`.
+  - **Driver Portal (7 Screens):** `V2V Simulator`, `My Vehicle OBU`, `Nearby Vehicles & Radar`, `Hazards & Accidents`, `Safe Route Planner`, `Driver AI & XAI`, `Trip & Event History`.
 
 ---
 
@@ -53,83 +59,32 @@ TRAFFIX is organized into **7 modular subsystems**:
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────────┐
-│               FLUTTER 3 CROSS-PLATFORM FRONTEND (White & Orange)           │
+│             REACT 18 + TYPESCRIPT + VITE + TAILWIND WEB APP                │
 │  ┌────────────────────────────────┐  ┌──────────────────────────────────┐  │
-│  │ Admin Smart-City Command Hub   │  │ Driver / Live V2V Simulation UI  │  │
-│  │ • Command Center Dashboard     │  │ • 4-Way Accident Prevention Mode │  │
-│  │ • AI Model Lab (XGBoost + XAI) │  │ • 4-Way Accident & Emergency Mode│  │
-│  │ • TreeSHAP & LIME XAI Center   │  │ • Pinch-to-Zoom & Wheel Zoom Map │  │
-│  │ • Dynamic Trust Configurator   │  │ • Newest-First V2V / Alerts /    │  │
-│  │ • Police Command (POL-601)     │  │   Actions / Vehicles / Logs Feed │  │
-│  │ • Emergency Fleet & Routing    │  │ • Mobile Map-First Pull-Up Sheet │  │
-│  │                                │  │ • Interactive V2V Radius KPI     │  │
+│  │ Admin Smart-City Command Hub   │  │ Driver In-Vehicle OBU Portal     │  │
+│  │ • Command Hub (Backend KPIs)   │  │ • V2V Simulator (20 Hz Canvas)   │  │
+│  │ • V2V Simulator (Prev / Emerg) │  │ • My Vehicle OBU Telemetry       │  │
+│  │ • AI Model Lab (XGBoost + XAI) │  │ • Nearby Vehicles & Live Radar   │  │
+│  │ • TreeSHAP & LIME XAI Center   │  │ • Hazards & Accident Alerts      │  │
+│  │ • Dynamic Trust Configurator   │  │ • Safe Route Planner (A*/Dijk.)  │  │
+│  │ • Emergency Auth & Routing     │  │ • Driver AI & XAI Inspector      │  │
+│  │ • Police Command & Reports     │  │ • Trip & V2V Event History       │  │
 │  └──────────────┬─────────────────┘  └────────────────┬─────────────────┘  │
 │                 └──────────────────┬──────────────────┘                    │
-│   Riverpod · Same-Lane V2V Mesh · AutonomousSafetyController · OBB-SAT     │
+│     React Context · HTML5 2D Canvas · Recharts · CPA/TTC & OBB-SAT Engine  │
 └────────────────────────────────────┼───────────────────────────────────────┘
                                      │ REST (/api/v1/*) + WebSocket (/ws/live)
 ┌────────────────────────────────────▼───────────────────────────────────────┐
-│                          PYTHON FASTAPI BACKEND                            │
-│  • ML Misbehavior Detection (/prediction/analyze, /model-info, /history)   │
+│                      PYTHON FASTAPI + SQLITE BACKEND                       │
+│  • PBKDF2 + HS256 JWT Auth & RBAC (/auth/login, /register, /me)            │
+│  • ML Misbehavior Detection (/prediction/analyze, /model-info, /dataset/*) │
 │  • Explainable AI (/xai/explanation/{id}, /xai/history) — TreeSHAP & LIME  │
-│  • Dynamic Trust Engine (/trust/config, /ranking, /{id}, /update)          │
+│  • Dynamic Trust Engine (/trust/config, /ranking, /{id})                   │
 │  • Cryptographic Emergency Auth (/emergency/register, /issue-token,/verify)│
 │  • Detour Routing (/routing/network, /recommend, /accidents) — A*/Dijkstra │
-│  • V2V / Attack / Police / Accident Telemetry (/simulation/*)              │
+│  • Analytics, Security Reports & Simulation Sync (/analytics, /simulation) │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
-
----
-
-## VANET Traffic Simulation (4-Way Lanes, Same-Lane V2V & 10-Stage Emergency Response)
-
-Switch effortlessly between the two primary simulation modes from the **top header mode switcher** (Desktop) or the **`···` Simulation menu** (Mobile)—the active mode stays highlighted in **TRAFFIX Orange (`#E45D3F`)**, and clicking **Reset (`↻`)** restarts whichever mode is currently active while preserving your chosen V2V radius.
-
-### 1. 4-Way Chowk — Accident Prevention Mode (Proactive Same-Lane V2V & Alternative Routes)
-
-- **4-Way Multi-Lane Road Network:** Signalized 4-way chowk (`240m × 170m`) with North–South and East–West two-way divided lanes (`13m` lane separation), live cycling overhead gantry traffic lights (`6.5s` cycle + dilemma-zone safe-clear extension), zebra crosswalks, stop bars, 4 outer Alternative Bypass lanes (North, South, East, West), **Police Station (NW)**, and **Rescue 1122 Hospital (SE)**.
-- **Active Fleet (12 Moving Cars + 2 Stationed Emergency Units = 14 Vehicles):**
-  - **North & South Main Lanes:** `VEH-101` (N→S corridor) & `VEH-205` (S→N opposite lane)
-  - **East & West Main Lanes:** `VEH-102` (E→W corridor) & `VEH-206` (W→E opposite lane)
-  - **All 4 Quadrant Loops (keeping every road continuously active):** `VEH-201` (NW), `VEH-202` (NE), `VEH-203` (SE), `VEH-204` (SW)
-  - **Outer Bypasses & Dynamic Alternative Route Planners:** `VEH-103` (diverts to **North Alt Route**), `VEH-104` (diverts to **South Alt Route**), `VEH-207` (West Bypass), `VEH-208` (East Bypass)
-  - **Standing in Station Bays:** `POL-601` at Police Station (NW) & `AMB-701` at Rescue 1122 (SE)
-- **Live Same-Lane V2V & Coming-Closer Alerts:** Nearby same-lane cars within `50m` (and converging chowk approaches) dynamically connect (`V2V CONNECTED`), stream live proximity BSMs every `900ms` (`Car VEH-... is coming closer (24.3m, TTC 2.1s)`), trigger bidirectional `LOW → MEDIUM → HIGH RISK` warnings and emergency braking with wide visible spacing (`6.8m × 3.3m` vehicles, overlap-free & deadlock-free), log `ACCIDENT PREVENTED` and `V2V DISCONNECTED`, and divert `VEH-103` & `VEH-104` onto glowing animated emerald alternative routes (`↪ ALT ROUTE CHOSEN`).
-
-### 2. 4-Way Intersection — Accident & Emergency Mode (Reactive 10-Stage Emergency Dispatch)
-
-Clearly separated from proactive prevention, this mode runs the complete **10-stage smart intersection accident lifecycle** with **10 moving road vehicles** (`VEH-101`, `VIO-901`, `VEH-102`, `VEH-201..207`) + `POL-601` (Police Station) + `AMB-701` (Rescue 1122):
-
-1. **Normal Signal Operation:** N→S is **GREEN** (`VEH-101` passes); E→W is **RED** (`VEH-102` stops cleanly behind the stop bar); `POL-601` & `AMB-701` stand by in NW & SE bays.
-2. **Red-Light Violation Detection (ANPR):** `VIO-901` (`LEA-9019`) crosses the E→W red stop bar at `64 km/h`; simulated ANPR captures its plate and alerts Police Station.
-3. **Automatic Accident Detection (OBB-SAT):** Deterministic collision between `VIO-901` and `VEH-101`; both freeze with impact flash and hazard boundary.
-4. **Automatic Police Station Dispatch (NW):** Police Station roof LED updates (`REPORT RECEIVED` → `LEA-9019 – POLICE CUSTODY` → `FIR FILED – IN CUSTODY`); `POL-601` dispatches from NW bay.
-5. **Rescue 1122 SOS Dispatch (SE):** Rescue 1122 roof LED updates (`SOS ALERT RECEIVED` → `ASSISTING VEH-101` → `RESCUE COMPLETE`); `AMB-701` dispatches from SE bay along a separate non-crossing route.
-6. **Emergency Green Wave Signal Control:** Grants GREEN priority to dispatched emergency vehicles while holding conflicting axes RED.
-7. **5-Minute Road Blockage Alert & Bypass Rerouting:** Starts live `05:00` countdown and diverts `VEH-201` & `VEH-202` clockwise onto the outer bypass ring (`Road Blocked 5m · Alt Route ↪`).
-8. **Speed Reduction Warnings:** Approaching cars on all 4 main approaches (`VEH-203..206`) display `⚠ Incident Occurred · Slow Down ↓`, illuminate brake lights, and stop cleanly before the intersection.
-9. **Overlap-Free Escort & Dual-Bay Parking:** `POL-601` escorts `VIO-901` into Police Station Bay 2; `AMB-701` transports `VEH-101` into Rescue 1122 Bay 2.
-10. **Road Clearance & Traffic Restoration:** Warnings lift, blockage timer clears, normal traffic signals resume, and logs confirm **`ACCIDENT CLEARED – NORMAL TRAFFIC RESUMED`**.
-
-### 3. White & Orange Desktop / Mobile UI & Multi-Touch Zoom Controls
-
-- **Signature White + Warm Orange (`#E45D3F`) Theme:** Clean light dashboard across both Desktop (`>= 900px`) and Mobile (`< 900px`).
-- **Desktop Workspace:**
-  - **Top Header:** `TRAFFIX` brand mark, live **`V2V network active`** status pill, highlighted **`Accident Prevention Mode | Accident & Emergency Mode`** switcher, Pause/Reset, and `Simulation ▾` dropdown.
-  - **Unobstructed Map Canvas:** Clean 4-way road map with compact top-right camera buttons (`Follow/Fit`, `+`, `-`).
-  - **Right-Side 3-Tab Panel (`Live status | Vehicles | Logs`):** Newest-first chronological message feeds with **`V2V | Alerts | Actions`** filters (including approaching, collision warning, emergency braking, and accident prevented events right inside `V2V`), expandable vehicle telemetry/peer cards, and full System Timeline + `OBU` packet inspector.
-  - **Bottom KPI Footer Bar:** `Total vehicles`, `V2V connections`, `Collision risk`, `Simulation time`, clickable **`V2V radius`** (`35m / 50m / 75m / 100m`), and live status banner.
-- **Mobile Map-First Layout:** Minimal header (`← Intersection · TRAFFIX · V2V N · ···`), unobstructed map canvas, overflow-safe `DraggableScrollableSheet` summary card (`Risk`, `TTC`, `Vehicles · V2V links · Time`, `Messages | Vehicles | Logs` pills), and rounded `···` Simulation bottom sheet.
-- **Multi-Touch & Pointer Zoom:** **Two-finger pinch-to-zoom** + 1/2-finger drag panning, **double-tap zoom** (`1.0× ↔ 2.0×`), and **mouse-wheel / trackpad scroll zoom**.
-
-### 4. Additional Guided Security Demo Scenarios
-
-Also available under **`Simulation ▾`** (Desktop) or **`··· → Scenarios`** (Mobile):
-- **Calm Smart Traffic Corridor** (4-Road Smart Circle Hub)
-- **Rear-Risk Autonomous Speed-Up (`↑`)**
-- **Fake-Msg Roamer + Police Dispatch (`ROG-901`)**
-- **Verified Ambulance Green Corridor (HMAC-SHA256 + A\*)**
-- **Fake Emergency Siren Rejection**
 
 ---
 
@@ -137,17 +92,15 @@ Also available under **`Simulation ▾`** (Desktop) or **`··· → Scenarios`*
 
 | Layer | File Path | What Happens Inside |
 | :--- | :--- | :--- |
-| **AI Modeling & XAI** | `ai/dataset_pipeline.py`<br>`ai/preprocess.py`<br>`ai/verify_ml_model.py`<br>`ai/xai/` | Preprocessing, 21-feature engineering, histogram XGBoost + `StandardScaler` training (`ai/models/`), freshness guard, and TreeSHAP/LIME explanation generators. |
-| **Backend ML & XAI API** | `backend/app/routes/predictions.py`<br>`backend/app/routes/explanations.py` | Serves `/analyze` (21-feature XGBoost, OOD `\|z\| > 6`, exact `trust_score_before` & `trust_delta`), `/model-info` (freshness-checked), `/history`, and TreeSHAP + Local LIME explanations. |
-| **Backend Trust, Crypto & Routing** | `backend/app/routes/trust.py`<br>`backend/app/routes/emergency.py`<br>`backend/app/routes/routing.py` | Configurable 40/30/20/10 trust scoring + time decay, HMAC-SHA256 `VNT1` emergency token issuance/verification, and NetworkX A\*/Dijkstra detour routing. |
-| **Simulation Models** | `frontend/lib/features/simulation/models/simulation_models.dart` | Defines `SimMapPreset` (`smart_traffic_intersection`, `four_way_v2v_chowk`, `four_road_circle`), `SimVehicle`, `ActiveV2VLink`, `SimCollisionMath.obbIntersects`, `LifecycleEventEntry`, `PoliceReport`, and `Rescue1122Alert`. |
-| **Autonomous Physics & Risk** | `frontend/lib/features/simulation/services/autonomous_safety_controller.dart` | 20 Hz kinematic collision avoidance (`evaluate`) and vector CPA/TTC pair analysis (`analyzePairApproach`) with `LOW / MEDIUM / HIGH RISK`, acyclic right-of-way yielding, and wide visible stopping margins. |
-| **Simulation Engine** | `frontend/lib/features/simulation/providers/simulation_provider.dart` | Drives 20 Hz simulation loop: same-lane nearby-only `50m` V2V connect/disconnect, live `"coming closer"` BSMs, 12-car 4-way chowk Accident Prevention + dynamic Alternative Route replanning, 10-stage Accident & Emergency Mode, and mode-aware Reset. |
-| **2D Map & V2V Painter** | `frontend/lib/features/simulation/widgets/city_map_painter.dart` | Dual `RepaintBoundary` painter rendering roads, 4-way chowk signals, crosswalks, corner RSUs, building roof LEDs, glowing animated emerald alternative routes, V2V radius rings, risk-coded V2V links, proportional vehicles (`6.8m × 3.3m`), and callout pills. |
-| **Right Panel & Mobile Views** | `frontend/lib/features/simulation/widgets/incident_notification_popup.dart` | White & Orange 3-tab panel (`Live status \| Vehicles \| Logs`) with newest-first timestamp sorting, multi-category `V2V \| Alerts \| Actions` filters, expandable vehicle rows, and compact mobile sheet views. |
-| **Map Screen & Zoom Controls** | `frontend/lib/features/driver/presentation/driver_map_screen.dart` | Responsive Desktop/Mobile screen with top-header mode switcher, bottom interactive `V2V radius` KPI, mobile pull-up `DraggableScrollableSheet` & `···` menu, plus two-finger pinch, double-tap, and scroll-wheel zoom. |
-| **AI Model Lab & API Client** | `frontend/lib/features/admin/vehicles/presentation/ai_model_lab_screen.dart`<br>`frontend/lib/services/vanet_api_service.dart`<br>`frontend/lib/core/constants/api_endpoints.dart` | Connects Flutter directly to FastAPI for live XGBoost + TreeSHAP/LIME inference, freshness-verified metrics, and exact `BEFORE / ΔTRUST / AFTER` updates. |
-| **Automated Tests** | `frontend/test/vanet_simulation_test.dart`<br>`backend/tests/test_api.py` | Unit tests for OBB-SAT, cross-direction risk detection, autonomous braking, dynamic peer links, and FastAPI integration tests (including exact `trust_delta` and `metrics_fresh` assertions). |
+| **AI Modeling & XAI** | `ai/dataset_pipeline.py`<br>`ai/preprocess.py`<br>`ai/verify_ml_model.py`<br>`ai/xai/` | VeReMi 21-feature engineering, histogram XGBoost + `StandardScaler` training (`ai/models/`), metric freshness guard, and TreeSHAP/LIME explanation generators. |
+| **Backend Auth & Core API** | `backend/app/routes/auth.py`<br>`backend/app/routes/analytics.py`<br>`backend/app/routes/reports.py` | PBKDF2 + HS256 JWT authentication, Admin/Driver RBAC, SQLite persistence, dashboard KPIs, and fleet security reports. |
+| **Backend ML & XAI API** | `backend/app/routes/predictions.py`<br>`backend/app/routes/explanations.py` | Serves `/analyze` (21-feature XGBoost, OOD `\|z\| > 6`, exact `trust_score_before` & `trust_delta`), Kaggle VeReMi sample browsing, `/model-info`, and TreeSHAP + Local LIME explanations. |
+| **Backend Trust, Crypto & Routing** | `backend/app/routes/trust.py`<br>`backend/app/routes/emergency.py`<br>`backend/app/routes/routing.py`<br>`backend/app/routes/simulation.py` | Configurable 40/30/20/10 trust scoring + decay, HMAC-SHA256 `VNT1` emergency token signing/verification, NetworkX A\*/Dijkstra detour routing (`A`–`F`), and accident/police report persistence. |
+| **Frontend API & Auth** | `frontend/src/api/client.ts`<br>`frontend/src/context/AuthContext.tsx`<br>`frontend/src/types/vanet.ts` | Typed REST client for all `/api/v1/*` endpoints, JWT session management, RBAC guards, and strict TypeScript schemas. |
+| **Frontend V2V Simulator** | `frontend/src/context/SimulationContext.tsx`<br>`frontend/src/components/IntersectionCanvas.tsx`<br>`frontend/src/pages/SimulationPage.tsx` | 20 Hz simulation loop (CPA/TTC braking, OBB-SAT collisions, outer arterial rings, 10-stage emergency lifecycle), Day/Night HTML5 2D canvas, pan/zoom, click-to-inspect, and 3-tab telemetry panel. |
+| **Admin Pages** | `frontend/src/pages/DashboardPage.tsx`<br>`frontend/src/pages/AiModelLabPage.tsx`<br>`frontend/src/pages/XaiCenterPage.tsx`<br>`frontend/src/pages/TrustManagementPage.tsx`<br>`frontend/src/pages/EmergencyRoutingPage.tsx`<br>`frontend/src/pages/PoliceCommandPage.tsx` | Full Admin suite backed by live FastAPI endpoints with interactive Recharts TreeSHAP/LIME charts, clickable `A`–`F` SVG road graph, trust weight sliders, and police violation tables. |
+| **Driver Pages** | `frontend/src/pages/DriverCockpitPage.tsx`<br>`frontend/src/pages/DriverNearbyPage.tsx`<br>`frontend/src/pages/DriverHazardsPage.tsx`<br>`frontend/src/pages/DriverXaiPage.tsx`<br>`frontend/src/pages/DriverHistoryPage.tsx` | Complete Driver OBU suite: live kinematics & 4-factor trust, circular situational radar, active collision & rogue alerts, Driver SHAP/LIME inspector, Safe Route Planner, and searchable event history. |
+| **Automated Tests** | `backend/tests/test_api.py` | Pytest FastAPI integration suite covering auth, XGBoost + OOD, TreeSHAP/LIME, dynamic trust deltas, HMAC-SHA256 verification, and A\*/Dijkstra routing. |
 
 ---
 
@@ -155,11 +108,11 @@ Also available under **`Simulation ▾`** (Desktop) or **`··· → Scenarios`*
 
 | Domain | Technologies |
 | :--- | :--- |
-| **Backend & API** | Python 3.12, FastAPI, Pydantic v2, Uvicorn, WebSockets |
+| **Backend & API** | Python 3.12, FastAPI, Pydantic v2, SQLite, Uvicorn, WebSockets |
 | **Machine Learning & XAI** | XGBoost (`hist`), Scikit-Learn (`StandardScaler`), TreeSHAP, Local LIME, Joblib, Pandas, NumPy |
-| **Graph & Pathfinding** | NetworkX (A\* Heuristic & Dijkstra with ranked alternatives) |
-| **Frontend & Simulation** | Flutter 3, Dart 3, Riverpod, GoRouter, CustomPainter (Dual `RepaintBoundary`), FL Chart |
-| **Testing & Verification** | Pytest, HTTPX, Flutter Analyzer, Flutter Unit Tests |
+| **Graph & Pathfinding** | NetworkX (A\* Heuristic & Dijkstra with ranked backup corridors) |
+| **Frontend & Simulation** | React 18, TypeScript 5, Vite 5, Tailwind CSS, React Router 6, Recharts, Lucide Icons, HTML5 2D Canvas |
+| **Testing & Verification** | Pytest, HTTPX, TypeScript Compiler (`tsc --noEmit`), Vite Build |
 
 ---
 
@@ -169,67 +122,55 @@ All REST endpoints are served under `/api/v1` (interactive Swagger UI at `http:/
 
 | Category | Method | Endpoint | Description |
 | :--- | :---: | :--- | :--- |
-| **Diagnostics** | `GET` | `/api/v1/health` | Service health and runtime status |
-| **Diagnostics** | `GET` | `/api/v1/analytics/overview` | Live fleet, alert, and incident metrics |
+| **Auth** | `POST` / `GET` | `/api/v1/auth/login` · `/register` · `/me` | PBKDF2 + HS256 JWT authentication & RBAC session check |
+| **Diagnostics** | `GET` | `/api/v1/health` · `/analytics/dashboard` | Service health and live fleet/alert/dispatch KPIs |
+| **Reports** | `GET` | `/api/v1/reports/security` | Attack distribution & fleet trust statistics |
 | **Fleet** | `GET` / `POST` | `/api/v1/vehicles/` | List connected fleet or register a vehicle |
 | **ML Inference** | `POST` | `/api/v1/prediction/analyze` | 21-feature XGBoost + OOD (`\|z\| > 6`) + exact `trust_score_before` & `trust_delta` |
-| **ML Metadata** | `GET` | `/api/v1/prediction/model-info` | Model inspection & freshness-checked held-out evaluation metrics |
-| **ML History** | `GET` | `/api/v1/prediction/history` | Prediction audit history |
-| **Explainable AI** | `GET` | `/api/v1/xai/explanation/{id}` | TreeSHAP + Local LIME feature attributions & diagnostic rationale |
-| **XAI History** | `GET` | `/api/v1/xai/history` | Historical XAI explanation logs |
-| **Trust Engine** | `GET` / `PUT` | `/api/v1/trust/config` | View or update trust weights, decay half-life, and thresholds |
-| **Trust Engine** | `GET` / `POST` | `/api/v1/trust/{id}` · `/update` | Vehicle trust score, 4-factor breakdown, and audit trail |
-| **Emergency Auth** | `POST` | `/api/v1/emergency/register` · `/issue-token` · `/verify` | HMAC-SHA256 emergency credential registration & verification |
-| **Routing** | `GET` / `POST` | `/api/v1/routing/recommend` · `/accidents/` | A\* / Dijkstra route recommendations & blockage detours |
-| **Live Telemetry** | `WS` | `/ws/live` | Real-time simulation events broadcast |
+| **ML Dataset** | `GET` / `POST` | `/api/v1/prediction/model-info` · `/dataset/samples` · `/dataset/train` | Model inspection, Kaggle VeReMi sample browser & local retraining |
+| **Explainable AI** | `GET` | `/api/v1/xai/explanation/{id}` · `/xai/history` | TreeSHAP + Local LIME feature attributions & diagnostic rationale |
+| **Trust Engine** | `GET` / `PUT` | `/api/v1/trust/config` · `/ranking` · `/{id}` | Configure trust weights/decay, view rankings & vehicle audit trail |
+| **Emergency Auth** | `GET` / `POST` | `/api/v1/emergency/vehicles` · `/register` · `/issue-token` · `/verify` | HMAC-SHA256 emergency credential registration & verification |
+| **Routing** | `GET` / `POST` | `/api/v1/routing/network` · `/recommend` · `/accidents/` | Road graph topology (`A`–`F`), A\*/Dijkstra routing & blockage detours |
+| **Simulation Sync** | `GET` / `POST` | `/api/v1/simulation/police-reports` · `/police-report` · `/accident-report` | Persist & retrieve police dispatches and accident alerts |
+| **Live Telemetry** | `WS` | `/ws/live` | Real-time simulation event stream |
 
 ---
 
-## Complete Commands — Backend, Frontend, Mobile & Testing
+## Complete Setup & Run Commands
 
 ### Prerequisites
 - **Python 3.10+** (with `pip`)
-- **Flutter 3.x SDK**
+- **Node.js 18+** (with `npm`)
 
 ### Step 1 — Install Backend Dependencies & Run Tests
 ```powershell
-cd c:\Users\Hp\OneDrive\Desktop\VANET\backend
+cd C:\Users\Hp\OneDrive\Desktop\VANET\backend
 pip install -r requirements.txt
 pytest tests/test_api.py -v
 ```
 
-### Step 2 — Start the FastAPI Backend Server
+### Step 2 — Start the FastAPI Backend Server (Terminal 1)
 ```powershell
-cd c:\Users\Hp\OneDrive\Desktop\VANET\backend
+cd C:\Users\Hp\OneDrive\Desktop\VANET\backend
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 - Swagger API Docs: `http://127.0.0.1:8000/docs`
 - Health Check: `http://127.0.0.1:8000/api/v1/health`
 
-### Step 3 — Run the Flutter Frontend (Desktop, Web, or Android Phone)
+### Step 3 — Start the React + Vite Frontend (Terminal 2)
 ```powershell
-cd c:\Users\Hp\OneDrive\Desktop\VANET\frontend
-flutter pub get
-
-# Windows Desktop
-flutter run -d windows
-
-# Chrome Web
-flutter run -d chrome
-
-# Physical Android Phone over USB (forwards phone 127.0.0.1:8000 -> PC FastAPI)
-adb reverse tcp:8000 tcp:8000
-flutter run
-
-# Physical Android Phone over Wi-Fi (or Android Emulator via 10.0.2.2)
-flutter run --dart-define=API_BASE_URL=http://<YOUR_PC_LAN_IP>:8000/api/v1
+cd C:\Users\Hp\OneDrive\Desktop\VANET\frontend
+npm install
+npm run dev
 ```
+- Web App: `http://localhost:5173` (Vite proxies `/api` and `/ws` directly to `http://127.0.0.1:8000`).
 
-### Step 4 — Frontend Static Analysis & Simulation Unit Tests
+### Step 4 — Frontend Type-Check & Production Build
 ```powershell
-cd c:\Users\Hp\OneDrive\Desktop\VANET\frontend
-flutter analyze
-flutter test test/vanet_simulation_test.dart
+cd C:\Users\Hp\OneDrive\Desktop\VANET\frontend
+npm run typecheck
+npm run build
 ```
 
 ---
@@ -238,29 +179,29 @@ flutter test test/vanet_simulation_test.dart
 
 ```text
 VANET/
-├── ai/                        # Dedicated AI modeling, training & XAI module
-│   ├── config.py              # Central model & XAI configuration
-│   ├── dataset_pipeline.py    # 21-feature engineering, XGBoost trainer & freshness guard
-│   ├── preprocess.py          # Local preprocessing & training CLI (`python ai/preprocess.py`)
-│   ├── verify_ml_model.py     # Model, scaler & TreeSHAP verifier (`python ai/verify_ml_model.py`)
-│   ├── models/                # Trained XGBoost (best_model.joblib), StandardScaler (scaler.pkl) & evaluation_metrics.json
-│   ├── xai/                   # TreeSHAP & Local LIME semantic interpretation & reason generator
-│   └── README.md              # AI modeling & training documentation
+├── ai/                            # AI modeling, training & XAI module
+│   ├── config.py                  # Central model & XAI configuration
+│   ├── dataset_pipeline.py        # 21-feature engineering, XGBoost trainer & freshness guard
+│   ├── preprocess.py              # Local preprocessing & training CLI
+│   ├── verify_ml_model.py         # Model, scaler & TreeSHAP verifier
+│   ├── models/                    # Trained XGBoost, StandardScaler & evaluation_metrics.json
+│   └── xai/                       # TreeSHAP & Local LIME semantic interpretation
 ├── backend/
 │   ├── app/
-│   │   ├── routes/            # FastAPI endpoints (predictions, xai, trust, emergency, routing, simulation, ws)
-│   │   ├── services/          # Dynamic trust engine, routing solver (A*/Dijkstra) & event services
-│   │   └── security/          # HMAC-SHA256 VNT1 emergency authentication
-│   └── tests/                 # Pytest backend integration test suite
+│   │   ├── routes/                # FastAPI endpoints (auth, predictions, xai, trust, emergency, routing, simulation, reports, analytics)
+│   │   ├── services/              # Dynamic trust engine, A*/Dijkstra routing solver & event services
+│   │   └── security/              # PBKDF2/JWT auth & HMAC-SHA256 VNT1 emergency credentials
+│   └── tests/                     # Pytest backend integration test suite
 ├── frontend/
-│   ├── lib/
-│   │   ├── core/              # White & Orange theme, GoRouter, responsive utils, API endpoints
-│   │   ├── features/
-│   │   │   ├── admin/         # Dashboard, AI Model Lab, XAI, Trust, Emergency, Police Command, Reports
-│   │   │   ├── driver/        # Driver OBU cockpit & White-Orange Desktop/Mobile Simulation Map Screen
-│   │   │   └── simulation/    # Models, V2V + 10-Stage Provider, AutonomousSafetyController, Painter & 3-Tab Panel
-│   │   └── services/          # FastAPI REST client (VanetApiService)
-│   └── test/                  # Simulation, V2V & physics unit tests (vanet_simulation_test.dart)
+│   ├── src/
+│   │   ├── api/                   # Typed FastAPI REST client (client.ts)
+│   │   ├── components/            # Layout (RBAC sidebar) & IntersectionCanvas (20 Hz 2D V2V map)
+│   │   ├── context/               # AuthContext (JWT + RBAC) & SimulationContext (V2V physics & 10-stage emergency)
+│   │   ├── pages/                 # Admin (8 views) & Driver (7 views) pages + LoginPage
+│   │   └── types/                 # Shared TypeScript interfaces matching FastAPI schemas
+│   ├── package.json
+│   ├── vite.config.ts
+│   └── README.md
 └── README.md
 ```
 

@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 from typing import Dict, Any, List
 from app.database.store import ACCIDENTS, ROUTES
-from app.services.routing.route_config import SAHIWAL_NODE_ALIASES, SAHIWAL_NODE_METADATA
+from app.services.routing.route_config import SIM_NODE_ALIASES, SIM_NODE_METADATA
 from app.services.routing.route_optimizer import RouteOptimizer
 
 router = APIRouter()
@@ -21,25 +21,25 @@ class RouteRecommendPayload(BaseModel):
 
 class AccidentPayload(BaseModel):
     accident_id: str
-    location: Dict[str, float] = Field({"x": 73.1114, "y": 30.6682})
+    location: Dict[str, float] = Field({"x": 0.0, "y": 0.0})
     severity: str = Field("Medium", description="Low, Medium, High, Critical")
     affected_roads: List[str] = Field(..., description="e.g. ['ROAD_BC']")
 
 
 def _resolve_node(raw: str) -> str:
     key = raw.strip().upper().replace(" ", "_")
-    return SAHIWAL_NODE_ALIASES.get(key, key)
+    return SIM_NODE_ALIASES.get(key, key)
 
 
 @router.get("/network")
-def get_sahiwal_routing_network() -> Dict[str, Any]:
-    """Returns the live Sahiwal city routing graph with current accident blockages."""
+def get_simulated_routing_network() -> Dict[str, Any]:
+    """Returns the live simulated urban routing graph with current accident blockages."""
     optimizer = RouteOptimizer()
     blocked_roads = set()
     for acc in ACCIDENTS.values():
         blocked_roads.update(acc.get("affected_roads", []))
 
-    nodes = list(SAHIWAL_NODE_METADATA.values())
+    nodes = list(SIM_NODE_METADATA.values())
     edges = []
     for u, v, attrs in optimizer.graph.edges(data=True):
         road_id = attrs.get("road_id", f"ROAD_{u}{v}")
@@ -55,8 +55,8 @@ def get_sahiwal_routing_network() -> Dict[str, Any]:
         })
 
     return {
-        "city": "Sahiwal, Punjab, Pakistan",
-        "center_gps": {"lat": 30.6682, "lng": 73.1114},
+        "city": "Simulated Urban Road Network",
+        "center_gps": {"lat": 0.0, "lng": 0.0},
         "nodes": nodes,
         "edges": edges,
         "active_accidents": list(ACCIDENTS.values()),
@@ -72,7 +72,7 @@ def recommend_route(payload: RouteRecommendPayload):
     if source not in optimizer.graph.nodes or destination not in optimizer.graph.nodes:
         raise HTTPException(
             status_code=400,
-            detail=f"Invalid Sahiwal routing node(s): {payload.source} -> {payload.destination}.",
+            detail=f"Invalid simulated routing node(s): {payload.source} -> {payload.destination}.",
         )
 
     # Identify blocked road segments due to active accidents + optional simulation overrides
@@ -112,16 +112,16 @@ def recommend_route(payload: RouteRecommendPayload):
             )
 
     recommended_names = [
-        SAHIWAL_NODE_METADATA.get(n, {}).get("short_name", n)
+        SIM_NODE_METADATA.get(n, {}).get("short_name", n)
         for n in res["recommended_route"]
     ]
     alternative_names = [
-        SAHIWAL_NODE_METADATA.get(n, {}).get("short_name", n)
+        SIM_NODE_METADATA.get(n, {}).get("short_name", n)
         for n in res["alternative_route"]
     ]
 
     return {
-        "city": "Sahiwal, Punjab, Pakistan",
+        "city": "Simulated Urban Road Network",
         "algorithm_used": res.get("algorithm_used", "A*"),
         "recommended_route": res["recommended_route"],
         "recommended_route_names": recommended_names,
@@ -149,7 +149,7 @@ def create_accident(payload: AccidentPayload):
     listener = VANETEventListener()
     listener.on_accident_reported(
         accident_id=payload.accident_id,
-        location_desc=f"Sahiwal segments {payload.affected_roads}",
+        location_desc=f"Simulated road segments {payload.affected_roads}",
         severity=payload.severity,
         affected_area=150.0,
     )

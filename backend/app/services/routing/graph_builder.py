@@ -1,11 +1,11 @@
 import networkx as nx
-from app.services.routing.route_config import SAHIWAL_NODE_METADATA
+from app.services.routing.route_config import SIM_NODE_METADATA
 
 
 class VANETGraphBuilder:
     """
-    Builds and maintains the NetworkX Graph layout representing Sahiwal, Punjab, Pakistan
-    intersections and arterial corridors with kinematic attributes.
+    Builds and maintains the NetworkX Graph layout representing a synthetic simulated
+    urban road network (intersections A..F and arterial corridors) with kinematic attributes.
     """
 
     def __init__(self):
@@ -13,10 +13,10 @@ class VANETGraphBuilder:
 
     def build_default_network(self) -> nx.Graph:
         """
-        Populates Sahiwal intersections (A..F) and named Sahiwal roads with:
+        Populates simulated urban intersections (A..F) and named arterial corridors with:
         distance (km), speed_limit (km/h), traffic_density (0-100), road_status (OPEN/BLOCKED).
         """
-        for node_id, meta in SAHIWAL_NODE_METADATA.items():
+        for node_id, meta in SIM_NODE_METADATA.items():
             self.graph.add_node(node_id, **meta)
 
         edges = [
@@ -24,7 +24,7 @@ class VANETGraphBuilder:
                 "A", "B",
                 {
                     "road_id": "ROAD_AB",
-                    "road_name": "GT Road (N-5) North",
+                    "road_name": "North Arterial Blvd",
                     "distance": 4.2,
                     "speed_limit": 70.0,
                     "traffic_density": 15.0,
@@ -36,7 +36,7 @@ class VANETGraphBuilder:
                 "A", "D",
                 {
                     "road_id": "ROAD_AD",
-                    "road_name": "Stadium Road",
+                    "road_name": "South Ring Road",
                     "distance": 4.6,
                     "speed_limit": 55.0,
                     "traffic_density": 20.0,
@@ -48,7 +48,7 @@ class VANETGraphBuilder:
                 "B", "C",
                 {
                     "road_id": "ROAD_BC",
-                    "road_name": "Farid Town Road",
+                    "road_name": "North Connector Ave",
                     "distance": 3.5,
                     "speed_limit": 60.0,
                     "traffic_density": 80.0,
@@ -60,7 +60,7 @@ class VANETGraphBuilder:
                 "D", "C",
                 {
                     "road_id": "ROAD_DC",
-                    "road_name": "High Street West",
+                    "road_name": "West Central Ave",
                     "distance": 3.8,
                     "speed_limit": 50.0,
                     "traffic_density": 18.0,
@@ -72,7 +72,7 @@ class VANETGraphBuilder:
                 "C", "E",
                 {
                     "road_id": "ROAD_CE",
-                    "road_name": "High Street East",
+                    "road_name": "East Central Ave",
                     "distance": 3.4,
                     "speed_limit": 65.0,
                     "traffic_density": 25.0,
@@ -84,7 +84,7 @@ class VANETGraphBuilder:
                 "C", "F",
                 {
                     "road_id": "ROAD_CF",
-                    "road_name": "DHQ Hospital Road",
+                    "road_name": "Hospital Corridor",
                     "distance": 4.9,
                     "speed_limit": 70.0,
                     "traffic_density": 28.0,
@@ -96,7 +96,7 @@ class VANETGraphBuilder:
                 "E", "F",
                 {
                     "road_id": "ROAD_EF",
-                    "road_name": "Jail Road / Pull Bazar Link",
+                    "road_name": "East Bypass Link",
                     "distance": 3.2,
                     "speed_limit": 60.0,
                     "traffic_density": 22.0,

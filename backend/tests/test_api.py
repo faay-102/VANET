@@ -10,6 +10,15 @@ Run with either:
 
 import sys
 import os
+import sqlite3
+import tempfile
+
+# Use an isolated temporary SQLite database for automated test runs so repeated pytest
+# runs are 100% idempotent and never pollute the live backend/vanet_data.db file.
+_TEST_DB_FILE = os.environ.setdefault(
+    "VANET_SQLITE_PATH",
+    os.path.join(tempfile.gettempdir(), f"traffix_pytest_{os.getpid()}.db"),
+)
 
 # Ensure backend root and project root (for top-level `ai/` package) are in sys.path
 backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -40,16 +49,95 @@ def test_system_health():
     assert "version" in res_ver.json()
 
 
-# 2. Authentication
+# 2. Real Signed HS256 JWT Authentication, Password Hashing & RBAC
 def test_auth_login():
-    """Verify administrator authentication and JWT token generation."""
-    payload = {
-        "username": "admin",
-        "password": "securepassword123"
-    }
-    res = client.post("/api/v1/auth/login", json=payload)
-    assert res.status_code == 200
-    assert "access_token" in res.json()
+    """Verify PBKDF2 password verification, signed HS256 JWTs, /me, registration & RBAC."""
+    # 2a. Valid Admin login (username + password) -> real 3-segment signed HS256 JWT
+    res_admin = client.post(
+        "/api/v1/auth/login",
+        json={"username": "admin", "password": "securepassword123"},
+    )
+    assert res_admin.status_code == 200
+    admin_body = res_admin.json()
+    admin_token = admin_body["access_token"]
+    assert len(admin_token.split(".")) == 3
+    assert not admin_token.startswith("MOCK_")
+    assert admin_body["role"] == "ADMIN"
+
+    # 2b. Wrong password is strictly rejected with HTTP 401
+    res_bad = client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@vanet.com", "password": "wrongpassword"},
+    )
+    assert res_bad.status_code == 401
+
+    # 2c. /auth/me verifies real Bearer JWT and rejects tampered signatures
+    res_me = client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert res_me.status_code == 200
+    assert res_me.json()["authenticated"] is True
+    assert res_me.json()["role"] == "ADMIN"
+
+    res_tampered = client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {admin_token}tampered"},
+    )
+    assert res_tampered.status_code == 401
+
+    # 2d. RBAC enforcement: Admin passes /admin-check (200), Driver receives 403 Forbidden
+    res_rbac_admin = client.get(
+        "/api/v1/auth/admin-check",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert res_rbac_admin.status_code == 200
+
+    res_driver = client.post(
+        "/api/v1/auth/login",
+        json={"email": "driver@vanet.com", "password": "driverpass"},
+    )
+    assert res_driver.status_code == 200
+    driver_token = res_driver.json()["access_token"]
+    assert res_driver.json()["role"] == "DRIVER"
+
+    res_rbac_driver = client.get(
+        "/api/v1/auth/admin-check",
+        headers={"Authorization": f"Bearer {driver_token}"},
+    )
+    assert res_rbac_driver.status_code == 403
+
+    # 2e. Public self-registration as ADMIN is strictly blocked (HTTP 403 Forbidden)
+    res_reg_admin = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "attacker_admin@vanet.com",
+            "full_name": "Unauthorized Escalation",
+            "password": "strongpassword99",
+            "role": "ADMIN",
+        },
+    )
+    assert res_reg_admin.status_code == 403
+
+    # 2f. Persistent user registration (DRIVER) + login with PBKDF2-hashed account
+    res_reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "newdriver@vanet.com",
+            "full_name": "Test Driver",
+            "password": "strongpassword99",
+            "role": "DRIVER",
+        },
+    )
+    assert res_reg.status_code == 201
+    assert len(res_reg.json()["access_token"].split(".")) == 3
+
+    res_login_new = client.post(
+        "/api/v1/auth/login",
+        json={"email": "newdriver@vanet.com", "password": "strongpassword99"},
+    )
+    assert res_login_new.status_code == 200
+    assert res_login_new.json()["role"] == "DRIVER"
 
 
 # 3. Vehicle Registration & Fleet Management
@@ -88,7 +176,7 @@ def test_prediction_analyze():
     # 4b. Valid VeReMi EventualStop telemetry with license plate
     payload = {
         "vehicle_id": "VEH-102",
-        "license_plate": "SLW-2045",
+        "license_plate": "VNT-2045",
         "features": {
             "pos_x1": 780.0, "pos_y1": 410.0, "spd_x1": 8.17, "spd_y1": -2.05,
             "pos_x2": 780.0, "pos_y2": 410.0, "spd_x2": 10.08, "spd_y2": -2.46,
@@ -104,7 +192,7 @@ def test_prediction_analyze():
     body = res.json()
     assert "prediction" in body
     assert body["risk_class"] in ("Normal", "Suspicious", "Malicious")
-    assert body["license_plate"] == "SLW-2045"
+    assert body["license_plate"] == "VNT-2045"
     assert "confidence" in body
     assert body["trust_score_before"] is not None
     assert body["trust_score"] is not None
@@ -129,7 +217,7 @@ def test_prediction_analyze():
     ood_features["acceleration_magnitude"] = 99999.0
     res_ood = client.post("/api/v1/prediction/analyze", json={
         "vehicle_id": "VEH-102",
-        "license_plate": "SLW-2045",
+        "license_plate": "VNT-2045",
         "features": ood_features,
     })
     assert res_ood.status_code == 200
@@ -252,9 +340,9 @@ def test_emergency_verification():
         "vehicle_type": "Ambulance",
         "authorization_id": "",
         "registration_number": "REG-AMB-999",
-        "operator_name": "Rescue 1122 Sahiwal",
+        "operator_name": "Rescue 1122 Emergency Services",
         "status": "Active",
-        "location": {"x": 73.1114, "y": 30.6682}
+        "location": {"x": 0.0, "y": 0.0}
     }
     res_reg = client.post("/api/v1/emergency/register", json=payload_reg)
     assert res_reg.status_code == 201
@@ -304,7 +392,7 @@ def test_route_recommendation():
     """Verify Dijkstra and A* dynamic detour routing around accidents with ranked alternatives."""
     payload_acc = {
         "accident_id": "ACC_MASTER_1",
-        "location": {"x": 73.1114, "y": 30.6682},
+        "location": {"x": 0.0, "y": 0.0},
         "severity": "Critical",
         "affected_roads": ["ROAD_BC"]
     }
@@ -349,26 +437,26 @@ def test_notifications_registration():
     assert res.status_code == 201
 
 
-# 11. Sahiwal Routing Network & Simulation V2V / Police Dispatch
-def test_sahiwal_network_and_simulation():
-    """Verify Sahiwal routing graph metadata and V2V / Police / Accident simulation APIs."""
+# 11. Simulated Routing Network & Simulation V2V / Police Dispatch
+def test_simulated_network_and_simulation():
+    """Verify simulated urban routing graph metadata and V2V / Police / Accident simulation APIs."""
     res_net = client.get("/api/v1/routing/network")
     assert res_net.status_code == 200
-    assert "Sahiwal" in res_net.json()["city"]
+    assert "Simulated" in res_net.json()["city"]
 
     res_v2v = client.post(
         "/api/v1/simulation/v2v-log",
         json={
             "sender_id": "VEH-101",
-            "sender_plate": "SLW-4821",
+            "sender_plate": "VNT-4821",
             "receiver_id": "VEH-202",
             "distance_meters": 32.5,
             "sender_speed_kmh": 58.0,
-            "gps_lat": 30.6682,
-            "gps_lng": 73.1114,
-            "area_name": "Mission Chowk Area",
+            "gps_lat": 0.0,
+            "gps_lng": 0.0,
+            "area_name": "Central Hub Zone",
             "message_type": "BSM_TELEMETRY",
-            "payload_text": "BSM [SLW-4821]: 58 km/h"
+            "payload_text": "BSM [VNT-4821]: 58 km/h"
         },
     )
     assert res_v2v.status_code == 201
@@ -377,12 +465,12 @@ def test_sahiwal_network_and_simulation():
         "/api/v1/simulation/police-report",
         json={
             "offender_id": "ROG-901",
-            "offender_plate": "SLW-9019",
+            "offender_plate": "VNT-9019",
             "misbehavior_type": "Position Spoofing (EventualStop)",
-            "gps_lat": 30.6682,
-            "gps_lng": 73.1114,
-            "road_name": "High Street",
-            "area_name": "Mission Chowk Area",
+            "gps_lat": 0.0,
+            "gps_lng": 0.0,
+            "road_name": "East Central Ave",
+            "area_name": "Central Hub Zone",
             "evidence": "Dead-reckoning residual > 12m",
             "assigned_unit": "POL-601"
         },
@@ -395,13 +483,13 @@ def test_sahiwal_network_and_simulation():
         json={
             "accident_id": "ACC-OBB-TEST-1",
             "involved_vehicles": ["VEH-101", "VEH-102"],
-            "involved_plates": ["SLW-1042", "SLW-2045"],
+            "involved_plates": ["VNT-1042", "VNT-2045"],
             "involved_speeds_kmh": {"VEH-101": 54.0, "VEH-102": 48.5},
             "collision_model": "OBB_SAT_SIM_SPACE",
-            "gps_lat": 30.6682,
-            "gps_lng": 73.1114,
-            "road_name": "GT Road (N-5)",
-            "area_name": "Farid Town Chowk Area",
+            "gps_lat": 0.0,
+            "gps_lng": 0.0,
+            "road_name": "North Arterial Blvd",
+            "area_name": "North Junction Zone",
             "notified_vehicles_count": 7,
             "police_notified": True,
         },
@@ -411,12 +499,31 @@ def test_sahiwal_network_and_simulation():
     assert res_acc_sim.json()["accident"]["involved_speeds_kmh"]["VEH-101"] == 54.0
 
 
+# 12. Persistent SQLite Relational Storage Verification
+def test_database_persistence():
+    """Verify SQLite WAL database connectivity and write-through persistence on disk."""
+    res_db = client.get("/api/v1/database")
+    assert res_db.status_code == 200
+    db_body = res_db.json()
+    assert db_body["status"] == "connected"
+    assert db_body["persisted_counts"]["users"] >= 2
+    assert db_body["persisted_counts"]["vehicles"] >= 6
+
+    # Confirm newly registered vehicle was actually committed to SQLite on disk
+    conn = sqlite3.connect(_TEST_DB_FILE)
+    row = conn.execute(
+        "SELECT item_key FROM kv_records WHERE collection = 'vehicles' AND item_key = 'TEST_VEH_MASTER_01'"
+    ).fetchone()
+    conn.close()
+    assert row is not None and row[0] == "TEST_VEH_MASTER_01"
+
+
 if __name__ == "__main__":
-    print("\n--- Running Master SAHIWAL SMART VANET Integration Test Suite ---")
+    print("\n--- Running Master TRAFFIX VANET Integration Test Suite ---")
     test_system_health()
     print("✓ 1. System Health & Diagnostics Passed")
     test_auth_login()
-    print("✓ 2. Admin Authentication Passed")
+    print("✓ 2. Signed JWT Auth, PBKDF2 Hashing & RBAC Passed")
     test_vehicle_management()
     print("✓ 3. Fleet Vehicle Management Passed")
     test_prediction_analyze()
@@ -433,6 +540,8 @@ if __name__ == "__main__":
     print("✓ 9. Security Reports & Analytics Passed")
     test_notifications_registration()
     print("✓ 10. Push Notifications Registration Passed")
-    test_sahiwal_network_and_simulation()
-    print("✓ 11. Sahiwal Routing Network & Simulation V2V/Police Passed")
-    print("\nAll 11 Core Modules Passed Flawlessly!")
+    test_simulated_network_and_simulation()
+    print("✓ 11. Simulated Routing Network & Simulation V2V/Police Passed")
+    test_database_persistence()
+    print("✓ 12. SQLite Relational Persistence Passed")
+    print("\nAll 12 Core Modules Passed Flawlessly!")

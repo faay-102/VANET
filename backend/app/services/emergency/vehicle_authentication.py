@@ -5,16 +5,14 @@ import json
 import os
 import time
 from typing import Dict, Any, Optional, Tuple
+from app.core.config import settings
 from app.services.emergency.schemas import (
     EmergencyVerificationRequest,
     EmergencyVerificationResponse,
 )
 
-# Server signing secret for Sahiwal Emergency Authority HMAC-SHA256 credentials
-_AUTHORITY_SECRET = os.environ.get(
-    "VANET_EMERGENCY_HMAC_SECRET",
-    "SAHIWAL-SMART-VANET-PKI-AUTHORITY-SECRET-2026",
-).encode("utf-8")
+# Runtime-loaded secret for VANET Emergency Authority HMAC-SHA256 credentials (never hardcoded in Git)
+_AUTHORITY_SECRET = settings.EMERGENCY_HMAC_SECRET.encode("utf-8")
 
 ALLOWED_EMERGENCY_CATEGORIES = {
     "ambulance",
@@ -37,7 +35,7 @@ class VehicleAuthenticator:
         vehicle_id: str,
         emergency_type: str,
         ttl_seconds: int = 3600,
-        issuer: str = "Sahiwal-Emergency-CA",
+        issuer: str = "VANET-Emergency-CA",
     ) -> Tuple[str, Dict[str, Any]]:
         """Issues an HMAC-SHA256 signed expiring emergency credential token."""
         now_ts = int(time.time())

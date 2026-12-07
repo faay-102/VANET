@@ -12,79 +12,78 @@ ROUTING_PLOTS_DIR = REPORTS_DIR / "routes"
 # Ensure plot directories exist
 os.makedirs(ROUTING_PLOTS_DIR, exist_ok=True)
 
-# Sahiwal, Punjab, Pakistan City Junction Coordinates (km grid for admissible A* Euclidean heuristic)
+# Simulated Urban Grid Junction Coordinates (km grid for admissible A* Euclidean heuristic)
 NODE_COORDINATES = {
-    "A": (0.0, 0.0),   # Police Lines / GT Road Gate
-    "B": (3.0, 4.0),   # Farid Town Chowk
-    "C": (6.0, 0.0),   # Mission Chowk (Central Sahiwal Hub)
-    "D": (3.0, -4.0),  # COMSATS / Stadium Chowk
-    "E": (9.0, 4.0),   # Pull Bazar / Railway Crossing
-    "F": (12.0, 0.0),  # DHQ Teaching Hospital Sahiwal
+    "A": (0.0, 0.0),   # West Gate / Police HQ
+    "B": (3.0, 4.0),   # North Junction
+    "C": (6.0, 0.0),   # Central Hub
+    "D": (3.0, -4.0),  # South Junction
+    "E": (9.0, 4.0),   # East Interchange
+    "F": (12.0, 0.0),  # City General Hospital
 }
 
-# Authentic Sahiwal, Punjab, Pakistan landmark metadata for each graph node
-SAHIWAL_NODE_METADATA = {
+# Synthetic simulated urban map node metadata (arbitrary local simulation coordinate frame)
+SIM_NODE_METADATA = {
     "A": {
         "id": "A",
-        "name": "Police Lines / GT Road Gate",
-        "short_name": "Police Lines",
-        "lat": 30.6745,
-        "lng": 73.0990,
+        "name": "West Gate / Police HQ",
+        "short_name": "Police HQ",
+        "lat": 0.0045,
+        "lng": -0.0124,
         "kind": "police_hq",
     },
     "B": {
         "id": "B",
-        "name": "Farid Town Chowk",
-        "short_name": "Farid Town",
-        "lat": 30.6760,
-        "lng": 73.1120,
+        "name": "North Junction",
+        "short_name": "North Junction",
+        "lat": 0.0078,
+        "lng": 0.0006,
         "kind": "junction",
     },
     "C": {
         "id": "C",
-        "name": "Mission Chowk",
-        "short_name": "Mission Chowk",
-        "lat": 30.6682,
-        "lng": 73.1114,
+        "name": "Central Hub",
+        "short_name": "Central Hub",
+        "lat": 0.0000,
+        "lng": 0.0000,
         "kind": "central_hub",
     },
     "D": {
         "id": "D",
-        "name": "COMSATS / Stadium Chowk",
-        "short_name": "Stadium Chowk",
-        "lat": 30.6605,
-        "lng": 73.1030,
+        "name": "South Junction",
+        "short_name": "South Junction",
+        "lat": -0.0077,
+        "lng": -0.0084,
         "kind": "junction",
     },
     "E": {
         "id": "E",
-        "name": "Pull Bazar / Railway Crossing",
-        "short_name": "Pull Bazar",
-        "lat": 30.6730,
-        "lng": 73.1235,
+        "name": "East Interchange",
+        "short_name": "East Interchange",
+        "lat": 0.0048,
+        "lng": 0.0121,
         "kind": "junction",
     },
     "F": {
         "id": "F",
-        "name": "DHQ Teaching Hospital Sahiwal",
-        "short_name": "DHQ Hospital",
-        "lat": 30.6645,
-        "lng": 73.1260,
+        "name": "City General Hospital",
+        "short_name": "General Hospital",
+        "lat": -0.0037,
+        "lng": 0.0146,
         "kind": "hospital",
     },
 }
 
-# Aliases so API clients can pass either canonical IDs ("A".."F") or Sahiwal landmark keys
-SAHIWAL_NODE_ALIASES = {
-    "POLICE_LINES": "A",
-    "GT_ROAD_GATE": "A",
-    "FARID_TOWN": "B",
-    "FARID_TOWN_CHOWK": "B",
-    "MISSION_CHOWK": "C",
-    "STADIUM_CHOWK": "D",
-    "COMSATS": "D",
-    "PULL_BAZAR": "E",
-    "DHQ_HOSPITAL": "F",
+# Aliases so API clients can pass either canonical IDs ("A".."F") or simulated junction keys
+SIM_NODE_ALIASES = {
+    "WEST_GATE": "A",
+    "POLICE_HQ": "A",
+    "NORTH_JUNCTION": "B",
+    "CENTRAL_HUB": "C",
+    "SOUTH_JUNCTION": "D",
+    "EAST_INTERCHANGE": "E",
+    "GENERAL_HOSPITAL": "F",
+    "HOSPITAL": "F",
 }
 
 # Dynamic Route Cost Formula weights (Must sum to 1.0)

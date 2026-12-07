@@ -1,17 +1,34 @@
-# vanet_mobile
+# TRAFFIX Web Frontend (React + TypeScript + Vite)
 
-A new Flutter project.
+Modern React 18 + TypeScript + Tailwind CSS web frontend for **TRAFFIX: AI-Enabled VANET Cybersecurity, Dynamic Trust Management, Explainable Misbehavior Detection & Smart Traffic Simulation System**, connected directly to the Python FastAPI backend on port `8000`.
 
-## Getting Started
+## Quick Start
 
-This project is a starting point for a Flutter application.
+1. **Start FastAPI Backend** (Terminal 1):
+   ```powershell
+   cd C:\Users\Hp\OneDrive\Desktop\VANET\backend
+   uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+   ```
 
-A few resources to get you started if this is your first Flutter project:
+2. **Install & Run React + Vite Frontend** (Terminal 2):
+   ```powershell
+   cd C:\Users\Hp\OneDrive\Desktop\VANET\frontend
+   npm install
+   npm run dev
+   ```
+   Open **http://localhost:5173** in your browser.
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+3. **Type-Check & Production Build**:
+   ```powershell
+   npm run typecheck
+   npm run build
+   ```
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Architecture
+- `src/api/client.ts` — Strictly typed REST client for all `/api/v1/*` endpoints (proxied to `http://127.0.0.1:8000` in dev; override via `VITE_API_BASE_URL`). All analytics, AI/XAI, trust, routing, emergency auth, and police report views render real FastAPI data exclusively.
+- `src/context/AuthContext.tsx` — FastAPI PBKDF2 + HS256 JWT login, Driver registration, `/auth/me` session restore, and Admin/Driver RBAC.
+- `src/context/SimulationContext.tsx` — 20 Hz VANET simulation engine with dynamic radio-range V2V (`35m / 50m / 75m / 100m`, sorted closest-first), CPA/TTC deadlock-free headway braking, metric `4.6m × 2.0m` OBB-SAT collision detection, one-way clockwise outer arterial ring roads + emerald inner bypasses, and 10-Stage Emergency Response.
+- `src/components/IntersectionCanvas.tsx` — High-DPI HTML5 2D Day/Night V2V Simulator canvas aligned with Road Graph nodes (`A` Police HQ – `F` General Hospital), pan/zoom, click-to-inspect, V2V distance labels, and live Police/Hospital LED status banners.
+- `src/pages/` —
+  - **Admin Role (8 views):** Command Hub, V2V Simulator, AI Model Lab, XAI Explanations, Dynamic Trust, Emergency & Routing, Police & Reports, Driver OBU View.
+  - **Driver Role (7 views):** V2V Simulator, My Vehicle OBU, Nearby Vehicles & Radar, Hazards & Accidents, Safe Route Planner, Driver AI & XAI, Trip & Event History.
