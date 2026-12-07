@@ -85,7 +85,8 @@ backend/.local_secrets.json
 backend/trust_history/
 backend/*.db
 backend/*.db-wal
-backend/*.db-shmSMOKE_*
+backend/*.db-shm
+SMOKE_*
 backend/trust_history/TEST_*
 backend/models/*backup*
 ai/models/*backup*
