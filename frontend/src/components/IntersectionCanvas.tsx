@@ -4,9 +4,9 @@ import {
   Eye,
   Gauge,
   Maximize2,
-  Moon,
   Radio,
-  Sun,
+  Volume2,
+  VolumeX,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -50,23 +50,25 @@ export const IntersectionCanvas: React.FC<{ onVehicleClick?: (vehicleId: string)
     nsSignalGreen,
     v2vRadiusMeters,
     playbackSpeed,
-    isNightMode,
     followSelected,
     showAllRings,
     showSensors,
     vehicles,
     activeLinks,
     waves,
+    accidents,
     selectedVehicleId,
     selectedVehicle,
     lifecycle,
+    soundEnabled,
     setSelectedVehicleId,
     cyclePlaybackSpeed,
-    toggleNightMode,
     toggleFollowSelected,
     toggleAllRings,
     toggleSensors,
+    toggleSound,
   } = useSimulation();
+  const isNightMode = false;
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [zoom, setZoom] = useState(1.0);
@@ -387,8 +389,10 @@ export const IntersectionCanvas: React.FC<{ onVehicleClick?: (vehicleId: string)
       ctx.textBaseline = 'alphabetic';
     };
 
-    const policeAlert = Boolean(lifecycle && lifecycle.stage >= 4 && lifecycle.stage < 10);
-    const rescueAlert = Boolean(lifecycle && lifecycle.stage >= 5 && lifecycle.stage < 10);
+    const activeAccidents = accidents.filter((a) => !a.cleared);
+    const hasActiveAccident = activeAccidents.length > 0;
+    const policeAlert = Boolean(hasActiveAccident || (lifecycle && lifecycle.stage >= 3 && lifecycle.stage < 10));
+    const rescueAlert = Boolean(hasActiveAccident || (lifecycle && lifecycle.stage >= 3 && lifecycle.stage < 10));
 
     drawCompound(
       12,
@@ -485,7 +489,7 @@ export const IntersectionCanvas: React.FC<{ onVehicleClick?: (vehicleId: string)
     drawSignal(138, 66.5, !nsSignalGreen);
     drawSignal(102, 103.5, !nsSignalGreen);
 
-    // 8) Expanding Animated V2V / V2I Broadcast Waves
+    // 8) Expanding Animated V2V / V2I Broadcast Waves + Labels
     for (const w of waves) {
       const alpha = Math.max(0, 1 - w.radius / w.maxRadius);
       ctx.save();
@@ -499,7 +503,69 @@ export const IntersectionCanvas: React.FC<{ onVehicleClick?: (vehicleId: string)
       ctx.fillStyle = w.color;
       ctx.globalAlpha = alpha * 0.12;
       ctx.fill();
+
+      if (w.label && alpha > 0.25) {
+        ctx.globalAlpha = Math.min(1, alpha * 1.25);
+        ctx.font = `800 ${Math.max(8, 2.35 * scale)}px Inter, sans-serif`;
+        const tw = ctx.measureText(w.label).width + 10;
+        const lx = wx(w.x);
+        const ly = wy(w.y) - w.radius * scale - 8;
+        ctx.fillStyle = w.color;
+        ctx.beginPath();
+        ctx.roundRect(lx - tw / 2, ly - 7, tw, 14, 7);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(w.label, lx, ly);
+      }
       ctx.restore();
+    }
+
+    // 8b) Active Emergency Dispatch Corridors + Live ETA Badges (Police & Ambulance routes onto accident road)
+    for (const ev of vehicles) {
+      if (
+        (ev.role === 'police' || ev.role === 'ambulance') &&
+        ev.routeWaypoints.length > 1 &&
+        ev.speedKmh > 1
+      ) {
+        ctx.save();
+        ctx.strokeStyle = ev.role === 'police' ? 'rgba(37, 99, 235, 0.85)' : 'rgba(5, 150, 105, 0.85)';
+        ctx.lineWidth = Math.max(2.2, 1.5 * scale);
+        ctx.setLineDash([8, 6]);
+        ctx.lineDashOffset = -(elapsedSec * 36);
+        let remDist = 0;
+        let prevX = ev.x;
+        let prevY = ev.y;
+        ctx.beginPath();
+        ctx.moveTo(wx(ev.x), wy(ev.y));
+        for (let idx = ev.waypointIdx; idx < ev.routeWaypoints.length; idx++) {
+          const pt = ev.routeWaypoints[idx];
+          remDist += Math.hypot(pt.x - prevX, pt.y - prevY);
+          prevX = pt.x;
+          prevY = pt.y;
+          ctx.lineTo(wx(pt.x), wy(pt.y));
+        }
+        ctx.stroke();
+
+        // Live ETA pill right below the rushing Police / Ambulance vehicle
+        const etaSec = remDist / Math.max(6, ev.speedKmh / 3.6);
+        const etaTxt = `${ev.role === 'police' ? 'POL' : 'AMB'} ETA ${etaSec.toFixed(1)}s`;
+        ctx.setLineDash([]);
+        ctx.font = `800 ${Math.max(8, 2.25 * scale)}px monospace`;
+        const ew = ctx.measureText(etaTxt).width + 10;
+        const ex = wx(ev.x);
+        const ey = wy(ev.y) + Math.max(12, 4.8 * scale);
+        ctx.fillStyle = ev.role === 'police' ? '#1D4ED8' : '#059669';
+        ctx.beginPath();
+        ctx.roundRect(ex - ew / 2, ey - 6.5, ew, 13, 6);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(etaTxt, ex, ey);
+        ctx.restore();
+      }
     }
 
     // 9) V2V Radio Horizon Rings
@@ -746,11 +812,72 @@ export const IntersectionCanvas: React.FC<{ onVehicleClick?: (vehicleId: string)
       drawVehicle(v);
     }
 
+    // 12) Flashing Red Accident Alert Beacons + Roadblock Barrier Cones on Active Collisions
+    for (const acc of activeAccidents) {
+      const ax = wx(acc.x);
+      const ay = wy(acc.y);
+      ctx.save();
+      // Roadblock hazard perimeter barrier cones
+      const coneOffsets: Array<[number, number]> = [
+        [-9, -6],
+        [9, -6],
+        [-9, 6],
+        [9, 6],
+      ];
+      for (const [cdx, cdy] of coneOffsets) {
+        const cx = wx(acc.x + cdx);
+        const cy = wy(acc.y + cdy);
+        ctx.fillStyle = '#F97316';
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.max(3.2, 1.45 * scale), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Red/white striped roadblock bar below crash
+      const barW = Math.max(24, 12 * scale);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(ax - barW / 2, ay + Math.max(10, 4.5 * scale), barW, 4);
+      ctx.fillStyle = '#DC2626';
+      for (let sx = 0; sx < barW; sx += 6) {
+        ctx.fillRect(ax - barW / 2 + sx, ay + Math.max(10, 4.5 * scale), 3, 4);
+      }
+
+      // Pulsing hazard ring
+      ctx.strokeStyle = strobe ? '#DC2626' : '#F97316';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.arc(ax, ay, (7.5 + pulse * 4.5) * scale, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Flashing alert banner directly over crash spot
+      const bannerTxt = `⚠ ACCIDENT ALERT · ${acc.involvedIds.join(' × ')}`;
+      ctx.font = `800 ${Math.max(9.5, 2.75 * scale)}px Inter, sans-serif`;
+      const bw = ctx.measureText(bannerTxt).width + 14;
+      const by = ay - Math.max(22, 10 * scale);
+      ctx.fillStyle = strobe ? '#DC2626' : '#991B1B';
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(ax - bw / 2, by - 9, bw, 18, 9);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(bannerTxt, ax, by);
+      ctx.restore();
+    }
+
     ctx.restore();
   }, [
     vehicles,
     activeLinks,
     waves,
+    accidents,
     nsSignalGreen,
     v2vRadiusMeters,
     selectedVehicleId,
@@ -864,13 +991,6 @@ export const IntersectionCanvas: React.FC<{ onVehicleClick?: (vehicleId: string)
           <Crosshair className="h-4 w-4" />
         </button>
         <button
-          onClick={toggleNightMode}
-          title="Toggle Day / Night Mode"
-          className={toolBtn(isNightMode)}
-        >
-          {isNightMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-        </button>
-        <button
           onClick={toggleAllRings}
           title="Show All V2V Radio Rings"
           className={toolBtn(showAllRings)}
@@ -883,6 +1003,13 @@ export const IntersectionCanvas: React.FC<{ onVehicleClick?: (vehicleId: string)
           className={toolBtn(showSensors)}
         >
           <Eye className="h-4 w-4" />
+        </button>
+        <button
+          onClick={toggleSound}
+          title={soundEnabled ? 'Mute Alert Audio' : 'Enable Alert Audio'}
+          className={toolBtn(soundEnabled)}
+        >
+          {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
         </button>
         <button
           onClick={cyclePlaybackSpeed}

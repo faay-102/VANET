@@ -5,6 +5,7 @@ import type {
   DatasetSummaryResponse,
   EmergencyVehicleRecord,
   EmergencyVerifyResponse,
+  EvaluationBenchmarksResponse,
   HealthResponse,
   ModelInfoResponse,
   PoliceReportRecord,
@@ -140,6 +141,8 @@ export const vanetApi = {
     }),
 
   getModelInfo: () => request<ModelInfoResponse>('/prediction/model-info'),
+  getEvaluationBenchmarks: () =>
+    request<EvaluationBenchmarksResponse>('/prediction/benchmarks'),
   getDatasetSummary: () => request<DatasetSummaryResponse>('/prediction/dataset/summary'),
   getDatasetSamples: (limit = 15, label = 'all', offset = 0) =>
     request<DatasetSamplesResponse>(
@@ -258,6 +261,14 @@ export const vanetApi = {
     }),
 
   getPoliceReports: () => request<PoliceReportRecord[]>('/simulation/police-reports'),
+  updatePoliceReportStatus: (reportId: string, dispatchStatus: string, notes?: string) =>
+    request<{ message: string; report: PoliceReportRecord }>(
+      `/simulation/police-reports/${encodeURIComponent(reportId)}/status`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ dispatch_status: dispatchStatus, notes }),
+      }
+    ),
   postPoliceReport: (payload: {
     offender_id: string;
     offender_plate: string;
@@ -274,6 +285,7 @@ export const vanetApi = {
       body: JSON.stringify(payload),
     }),
   postSimulationAccident: (payload: {
+    accident_id?: string;
     involved_vehicles: string[];
     involved_plates: string[];
     gps_lat: number;
@@ -283,10 +295,13 @@ export const vanetApi = {
     severity: string;
     notified_vehicles_count: number;
   }) =>
-    request<{ message: string }>('/simulation/accident-report', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    request<{ message: string; accident?: { accident_id: string; affected_roads?: string[] } }>(
+      '/simulation/accident-report',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
   postV2VLog: (payload: {
     sender_id: string;
     sender_plate: string;
