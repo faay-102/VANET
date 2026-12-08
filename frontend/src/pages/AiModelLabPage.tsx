@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  BarChart3,
   Brain,
   CheckCircle2,
   Cpu,
@@ -8,6 +9,7 @@ import {
   Play,
   RefreshCw,
   ShieldAlert,
+  Upload,
 } from 'lucide-react';
 import {
   Bar,
@@ -24,6 +26,7 @@ import { vanetApi } from '../api/client';
 import type {
   DatasetSampleRow,
   DatasetSummaryResponse,
+  EvaluationBenchmarksResponse,
   ModelInfoResponse,
   PredictionResponse,
 } from '../types/vanet';
@@ -106,10 +109,14 @@ const CALIBRATED_PRESETS: Record<
 
 export const AiModelLabPage: React.FC = () => {
   const [modelInfo, setModelInfo] = useState<ModelInfoResponse | null>(null);
+  const [benchmarks, setBenchmarks] = useState<EvaluationBenchmarksResponse | null>(null);
   const [summary, setSummary] = useState<DatasetSummaryResponse | null>(null);
   const [samples, setSamples] = useState<DatasetSampleRow[]>([]);
   const [labelFilter, setLabelFilter] = useState<'all' | 'malicious' | 'normal'>('all');
   const [history, setHistory] = useState<PredictionResponse[]>([]);
+  const [batchResults, setBatchResults] = useState<PredictionResponse[]>([]);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchError, setBatchError] = useState<string | null>(null);
 
   const [vehicleId, setVehicleId] = useState('VEH-102');
   const [plate, setPlate] = useState('VNT-2045');
@@ -124,16 +131,66 @@ export const AiModelLabPage: React.FC = () => {
 
   const loadMetadata = async () => {
     try {
-      const [info, sum, hist] = await Promise.all([
+      const [info, bench, sum, hist] = await Promise.all([
         vanetApi.getModelInfo(),
+        vanetApi.getEvaluationBenchmarks().catch(() => null),
         vanetApi.getDatasetSummary(),
         vanetApi.getPredictionHistory(undefined, 15),
       ]);
       setModelInfo(info);
+      if (bench) setBenchmarks(bench);
       setSummary(sum);
       setHistory(hist);
     } catch {
       // Offline mode allowed
+    }
+  };
+
+  const handleBatchCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBatchBusy(true);
+    setBatchError(null);
+    setBatchResults([]);
+    try {
+      const text = await file.text();
+      const lines = text
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (lines.length < 2) {
+        throw new Error('CSV must include a header row and at least one telemetry row.');
+      }
+      const headers = lines[0].split(',').map((h) => h.trim());
+      const rows = lines.slice(1, 21); // process up to 20 rows per batch cleanly
+      const results: PredictionResponse[] = [];
+      for (let idx = 0; idx < rows.length; idx++) {
+        const vals = rows[idx].split(',').map((v) => v.trim());
+        const feat: Record<string, number> = { ...CALIBRATED_PRESETS.normal.features };
+        let rowVeh = `CSV-${101 + idx}`;
+        headers.forEach((h, i) => {
+          if (h === 'vehicle_id' && vals[i]) {
+            rowVeh = vals[i];
+          } else if (h in feat) {
+            const parsed = Number(vals[i]);
+            if (Number.isFinite(parsed)) feat[h] = parsed;
+          }
+        });
+        if (!feat.delta_t || feat.delta_t <= 0) feat.delta_t = 1.0;
+        const res = await vanetApi.analyzePrediction({
+          vehicle_id: rowVeh,
+          license_plate: `CSV-${1000 + idx}`,
+          features: feat,
+        });
+        results.push(res);
+      }
+      setBatchResults(results);
+      await loadMetadata();
+    } catch (err) {
+      setBatchError(err instanceof Error ? err.message : 'Batch CSV analysis failed.');
+    } finally {
+      setBatchBusy(false);
+      e.target.value = '';
     }
   };
 
@@ -529,6 +586,163 @@ export const AiModelLabPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Model Benchmarks, Confusion Matrix & Per-Attack Recall (extra_evaluation.json) */}
+      {benchmarks?.available && (
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+          <div className="card p-5">
+            <h2 className="mb-3 flex items-center gap-2 text-base font-bold text-slate-900">
+              <BarChart3 className="h-4 w-4 text-[#EA580C]" />
+              Baseline Model Comparison (VeReMi Holdout)
+            </h2>
+            <div className="h-56">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={benchmarks.baselines} margin={{ left: 0, right: 12, top: 8 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                  <XAxis dataKey="model" tick={{ fontSize: 10 }} />
+                  <YAxis domain={[80, 100]} tick={{ fontSize: 10 }} unit="%" />
+                  <Tooltip />
+                  <Bar dataKey="f1" name="F1 Score %" fill="#F97316" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="roc_auc" name="ROC-AUC %" fill="#2563EB" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="recall" name="Recall %" fill="#10B981" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          {benchmarks.confusion_matrix && (
+            <div className="card p-5">
+              <h2 className="mb-3 text-base font-bold text-slate-900">
+                XGBoost Confusion Matrix (Sender-Grouped 21 Features)
+              </h2>
+              <div className="grid grid-cols-2 gap-3 text-center">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+                  <div className="text-[11px] font-bold uppercase text-emerald-700">
+                    True Negative (Normal)
+                  </div>
+                  <div className="mt-1 text-2xl font-extrabold text-emerald-900">
+                    {benchmarks.confusion_matrix.tn.toLocaleString()}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+                  <div className="text-[11px] font-bold uppercase text-amber-700">
+                    False Positive (False Alarm)
+                  </div>
+                  <div className="mt-1 text-2xl font-extrabold text-amber-900">
+                    {benchmarks.confusion_matrix.fp.toLocaleString()}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-orange-200 bg-orange-50 p-4">
+                  <div className="text-[11px] font-bold uppercase text-orange-700">
+                    False Negative (Missed)
+                  </div>
+                  <div className="mt-1 text-2xl font-extrabold text-orange-900">
+                    {benchmarks.confusion_matrix.fn.toLocaleString()}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
+                  <div className="text-[11px] font-bold uppercase text-blue-700">
+                    True Positive (Attack Caught)
+                  </div>
+                  <div className="mt-1 text-2xl font-extrabold text-blue-900">
+                    {benchmarks.confusion_matrix.tp.toLocaleString()}
+                  </div>
+                </div>
+              </div>
+              <div className="mt-3 flex flex-wrap justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700">
+                <span>Accuracy: {benchmarks.confusion_matrix.accuracy}%</span>
+                <span>Precision: {benchmarks.confusion_matrix.precision}%</span>
+                <span>Recall: {benchmarks.confusion_matrix.recall}%</span>
+                <span>ROC-AUC: {benchmarks.confusion_matrix.roc_auc}%</span>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Batch CSV Telemetry Upload */}
+      <div className="card p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
+              <Upload className="h-4 w-4 text-[#EA580C]" />
+              Batch CSV Telemetry Screening (Up to 20 Rows)
+            </h2>
+            <p className="text-xs text-slate-500">
+              Upload any CSV containing kinematic columns (e.g. <code>pos_residual</code>,{' '}
+              <code>acceleration_magnitude</code>, <code>delta_pos_magnitude</code>, <code>delta_t</code>) to run live XGBoost batch detection.
+            </p>
+          </div>
+          <label className="btn-primary cursor-pointer text-xs">
+            <Upload className="h-4 w-4" />
+            {batchBusy ? 'Analyzing CSV...' : 'Upload BSM CSV'}
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              onChange={handleBatchCsvUpload}
+              disabled={batchBusy}
+              className="hidden"
+            />
+          </label>
+        </div>
+
+        {batchError && (
+          <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            {batchError}
+          </div>
+        )}
+
+        {batchResults.length > 0 && (
+          <div className="mt-4 overflow-x-auto">
+            <div className="mb-2 flex gap-3 text-xs font-bold">
+              <span className="badge-slate">Processed: {batchResults.length}</span>
+              <span className="badge-red">
+                Malicious: {batchResults.filter((r) => r.risk_class === 'Malicious').length}
+              </span>
+              <span className="badge-amber">
+                Suspicious: {batchResults.filter((r) => r.risk_class === 'Suspicious').length}
+              </span>
+              <span className="badge-emerald">
+                Normal: {batchResults.filter((r) => r.risk_class === 'Normal').length}
+              </span>
+            </div>
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-200 text-slate-500">
+                <tr>
+                  <th className="py-2 pr-3">Vehicle</th>
+                  <th className="py-2 pr-3">Risk</th>
+                  <th className="py-2 pr-3">Attack Type</th>
+                  <th className="py-2 pr-3">Confidence</th>
+                  <th className="py-2">Trust</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {batchResults.map((br) => (
+                  <tr key={br.prediction_id}>
+                    <td className="py-2 pr-3 font-bold text-slate-900">{br.vehicle_id}</td>
+                    <td className="py-2 pr-3">
+                      <span
+                        className={
+                          br.risk_class === 'Malicious'
+                            ? 'badge-red'
+                            : br.risk_class === 'Suspicious'
+                            ? 'badge-amber'
+                            : 'badge-emerald'
+                        }
+                      >
+                        {br.risk_class}
+                      </span>
+                    </td>
+                    <td className="py-2 pr-3 text-slate-600">{br.attack_type}</td>
+                    <td className="py-2 pr-3 font-mono">{(br.confidence * 100).toFixed(1)}%</td>
+                    <td className="py-2 font-bold text-slate-800">{br.trust_score ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
 
       <div className="card p-5">
         <div className="mb-3 flex items-center justify-between">

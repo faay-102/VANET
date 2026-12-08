@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertOctagon,
+  AlertTriangle,
   ArrowLeft,
   Car,
   Compass,
   Crosshair,
+  Flame,
   Gauge,
   Link2,
   Pause,
@@ -14,10 +16,13 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Wifi,
+  WifiOff,
   X,
+  Zap,
 } from 'lucide-react';
 import { IntersectionCanvas } from '../components/IntersectionCanvas';
-import { useSimulation } from '../context/SimulationContext';
+import { useSimulation, type AccidentZone } from '../context/SimulationContext';
 
 function fmtClock(sec: number): string {
   const m = Math.floor(sec / 60).toString().padStart(2, '0');
@@ -41,24 +46,40 @@ export const SimulationPage: React.FC = () => {
     vehicles,
     activeLinks,
     logs,
+    accidents,
     selectedVehicleId,
     selectedVehicle,
     preventedCount,
     lifecycle,
+    wsConnected,
+    trafficDensity,
     setMode,
     toggleRunning,
     cycleV2VRadius,
     toggleFollowSelected,
+    setTrafficDensity,
     setSelectedVehicleId,
     resetSimulation,
     triggerFakeRoamer,
     triggerFakeSiren,
     triggerUnverifiedRumor,
+    triggerSybilAttack,
+    triggerGpsJamming,
+    triggerManualAccident,
   } = useSimulation();
 
   const [tab, setTab] = useState<'status' | 'vehicles' | 'logs'>('status');
   const [filter, setFilter] = useState<'V2V' | 'ALERTS' | 'ACTIONS'>('V2V');
   const [carDetailOpen, setCarDetailOpen] = useState(false);
+  const [accidentZone, setAccidentZone] = useState<AccidentZone>('hub');
+
+  const activeAccident = accidents.find((a) => !a.cleared) ?? null;
+
+  useEffect(() => {
+    if (activeAccident) {
+      setFilter('ALERTS');
+    }
+  }, [activeAccident?.id]);
 
   const openVehicleDetail = (vid: string) => {
     setSelectedVehicleId(vid);
@@ -97,6 +118,17 @@ export const SimulationPage: React.FC = () => {
           <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200">
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
             V2V · {fmtClock(elapsedSec)}
+          </span>
+          <span
+            title={wsConnected ? 'WebSocket /ws/live connected (multi-tab sync active)' : 'WebSocket reconnecting'}
+            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-[10px] font-bold ring-1 ${
+              wsConnected
+                ? 'bg-blue-50 text-blue-700 ring-blue-200'
+                : 'bg-slate-100 text-slate-500 ring-slate-200'
+            }`}
+          >
+            {wsConnected ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
+            {wsConnected ? 'WS LIVE' : 'WS'}
           </span>
 
           <div className="flex shrink-0 rounded-lg bg-slate-100 p-0.5 text-[11px] font-bold">
@@ -144,6 +176,18 @@ export const SimulationPage: React.FC = () => {
             <ShieldAlert className="h-3.5 w-3.5" /> Fake Roamer
           </button>
           <button
+            onClick={triggerSybilAttack}
+            className="btn-secondary whitespace-nowrap px-2.5 py-1.5 text-[11px] text-purple-700"
+          >
+            <Zap className="h-3.5 w-3.5" /> Sybil
+          </button>
+          <button
+            onClick={triggerGpsJamming}
+            className="btn-secondary whitespace-nowrap px-2.5 py-1.5 text-[11px] text-orange-700"
+          >
+            <Radio className="h-3.5 w-3.5" /> GPS Jam
+          </button>
+          <button
             onClick={triggerFakeSiren}
             className="btn-secondary whitespace-nowrap px-2.5 py-1.5 text-[11px] text-amber-700"
           >
@@ -157,6 +201,76 @@ export const SimulationPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Scenario Controls: Manual Trigger Accident on Chosen Road + Traffic Density Slider */}
+      <div className="card flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-bold text-slate-700">Trigger Road Accident:</span>
+          <select
+            value={accidentZone}
+            onChange={(e) => setAccidentZone(e.target.value as AccidentZone)}
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+          >
+            <option value="hub">Central Hub Intersection</option>
+            <option value="north">North Main Avenue</option>
+            <option value="south">South Main Avenue</option>
+            <option value="east">East Central Avenue</option>
+            <option value="west">West Central Avenue</option>
+          </select>
+          <button
+            onClick={() => triggerManualAccident(accidentZone)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-red-700"
+          >
+            <Flame className="h-3.5 w-3.5" /> Trigger Accident &amp; Dispatch
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <span className="font-bold text-slate-700">Traffic Density:</span>
+          <input
+            type="range"
+            min={8}
+            max={24}
+            value={trafficDensity}
+            onChange={(e) => setTrafficDensity(Number(e.target.value))}
+            className="w-28 accent-[#F97316]"
+          />
+          <span className="w-16 rounded-md bg-slate-100 px-2 py-0.5 text-center font-mono text-[11px] font-bold text-slate-700">
+            {vehicles.length} cars
+          </span>
+        </div>
+      </div>
+
+      {/* Live Critical Accident Alert Banner (Appears Immediately on Collision) */}
+      {activeAccident && (
+        <div className="card animate-pulse border-2 border-red-500 bg-gradient-to-r from-red-600 via-red-600 to-orange-600 px-4 py-3 text-white shadow-lg">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/20">
+                <AlertTriangle className="h-5 w-5 text-white" />
+              </div>
+              <div>
+                <div className="text-sm font-extrabold uppercase tracking-wide">
+                  ACCIDENT ALERT — COLLISION DETECTED ON {activeAccident.roadName}
+                </div>
+                <div className="mt-0.5 text-xs text-red-50">
+                  Vehicles: <strong>{activeAccident.involvedIds.join(' × ')}</strong> (Plates:{' '}
+                  {activeAccident.involvedPlates.join(', ')}) · Coordinates (
+                  {activeAccident.x.toFixed(1)}m, {activeAccident.y.toFixed(1)}m)
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+              <span className="rounded-full bg-blue-700 px-2.5 py-1 text-white ring-1 ring-white/40">
+                POL-601 DISPATCHED TO ROAD
+              </span>
+              <span className="rounded-full bg-emerald-700 px-2.5 py-1 text-white ring-1 ring-white/40">
+                AMB-701 DISPATCHED TO ROAD
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 10-Stage Emergency Progress Stepper */}
       {lifecycle && (

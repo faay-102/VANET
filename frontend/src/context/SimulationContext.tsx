@@ -1,5 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { vanetApi } from '../api/client';
+import {
+  playAccidentAlertBeep,
+  playEmergencySirenPulse,
+  playSecurityAlertTone,
+} from '../utils/soundEffects';
 import type {
   ActiveV2VLink,
   BroadcastWave,
@@ -10,6 +15,17 @@ import type {
   SimVehicle,
 } from '../types/vanet';
 
+export type AccidentZone = 'hub' | 'north' | 'south' | 'east' | 'west';
+
+export interface GlobalNotification {
+  id: string;
+  title: string;
+  detail: string;
+  severity: 'critical' | 'warning' | 'info' | 'success';
+  timestamp: string;
+  read: boolean;
+}
+
 export const WORLD_W = 240;
 export const WORLD_H = 170;
 export const HUB_X = 120;
@@ -19,10 +35,10 @@ export const V2V_RADII = [35, 50, 75, 100] as const;
 const CAR_LENGTH_M = 6.8;
 const SAFE_CENTER_GAP_M = 8.4; // guarantees visible clearance between 6.8m vehicles
 
-/** Exact 2D Oriented Bounding Box (4.6m x 2.0m) Separating Axis Theorem check. */
+/** Exact 2D Oriented Bounding Box Separating Axis Theorem check (aligned with rendered vehicle chassis). */
 export function obbIntersects(a: SimVehicle, b: SimVehicle): boolean {
-  const halfL = 2.3;
-  const halfW = 1.0;
+  const halfL = 3.2;
+  const halfW = 1.6;
 
   const corners = (v: SimVehicle) => {
     const c = Math.cos(v.headingRad);
@@ -107,6 +123,100 @@ const SOUTH_ALT_ROUTE = [
   { x: 8, y: 78.5 },
 ];
 
+function resolveRoadName(x: number, y: number): string {
+  if (Math.abs(x - HUB_X) <= 22 && Math.abs(y - HUB_Y) <= 22) {
+    return 'Central Hub Intersection';
+  }
+  if (Math.abs(x - 113.5) <= 10 || Math.abs(x - 126.5) <= 10) {
+    return y < HUB_Y ? 'North Main Avenue' : 'South Main Avenue';
+  }
+  if (Math.abs(y - 78.5) <= 10 || Math.abs(y - 91.5) <= 10) {
+    return x < HUB_X ? 'West Central Avenue' : 'East Central Avenue';
+  }
+  if (y < 52) return 'North Arterial & Bypass Corridor';
+  if (y > 120) return 'South Arterial & Bypass Corridor';
+  if (x < 60) return 'West Arterial Ring Road';
+  return 'East Arterial Ring Road';
+}
+
+/** Build an on-road waypoint route from Police HQ or General Hospital straight onto the accident road. */
+function buildEmergencyRoadRoute(
+  unit: 'police' | 'ambulance',
+  startX: number,
+  startY: number,
+  accX: number,
+  accY: number
+): Array<{ x: number; y: number }> {
+  const start = { x: startX, y: startY };
+  const isHubOrNS =
+    (Math.abs(accX - HUB_X) <= 22 && Math.abs(accY - HUB_Y) <= 22) ||
+    Math.abs(accX - HUB_X) <= 16;
+  const isEWWest = !isHubOrNS && Math.abs(accY - HUB_Y) <= 16 && accX < HUB_X;
+  const isEWEast = !isHubOrNS && Math.abs(accY - HUB_Y) <= 16 && accX > HUB_X;
+
+  if (unit === 'police') {
+    if (isHubOrNS) {
+      const stopY = accY >= 40 ? Math.max(32, accY - 9) : Math.min(138, accY + 9);
+      return [start, { x: 40, y: 37 }, { x: 40, y: 26 }, { x: 113.5, y: 26 }, { x: 113.5, y: stopY }];
+    }
+    if (isEWWest) {
+      const laneY = accY < HUB_Y ? 78.5 : 91.5;
+      return [start, { x: 40, y: 37 }, { x: 40, y: laneY }, { x: Math.max(48, accX - 9), y: laneY }];
+    }
+    if (isEWEast) {
+      const laneY = accY < HUB_Y ? 78.5 : 91.5;
+      return [
+        start,
+        { x: 40, y: 37 },
+        { x: 40, y: 26 },
+        { x: 113.5, y: 26 },
+        { x: 113.5, y: laneY },
+        { x: Math.max(136, accX - 9), y: laneY },
+      ];
+    }
+    if (accY < HUB_Y) {
+      return [start, { x: 40, y: 37 }, { x: 40, y: 26 }, { x: Math.max(48, accX - 9), y: 26 }];
+    }
+    return [start, { x: 40, y: 37 }, { x: 40, y: 144 }, { x: Math.max(48, accX - 9), y: 144 }];
+  }
+
+  // Ambulance (SE General Hospital Bay 1 at 183, 147)
+  if (isHubOrNS) {
+    const stopY = accY <= 130 ? Math.min(138, accY + 9) : Math.max(32, accY - 9);
+    return [start, { x: 170, y: 144 }, { x: 126.5, y: 144 }, { x: 126.5, y: stopY }];
+  }
+  if (isEWEast) {
+    const laneY = accY < HUB_Y ? 78.5 : 91.5;
+    return [start, { x: 198, y: 118 }, { x: 198, y: laneY }, { x: Math.min(190, accX + 9), y: laneY }];
+  }
+  if (isEWWest) {
+    const laneY = accY < HUB_Y ? 78.5 : 91.5;
+    return [
+      start,
+      { x: 170, y: 144 },
+      { x: 126.5, y: 144 },
+      { x: 126.5, y: laneY },
+      { x: Math.min(104, accX + 9), y: laneY },
+    ];
+  }
+  if (accY > HUB_Y) {
+    return [start, { x: 170, y: 144 }, { x: Math.min(164, accX + 9), y: 144 }];
+  }
+  return [start, { x: 198, y: 118 }, { x: 198, y: 26 }, { x: Math.min(190, accX + 9), y: 26 }];
+}
+
+function buildEmergencyReturnRoute(
+  unit: 'police' | 'ambulance',
+  curX: number,
+  curY: number
+): Array<{ x: number; y: number }> {
+  const start = { x: curX, y: curY };
+  if (unit === 'police') {
+    return [start, { x: 113.5, y: 26 }, { x: 40, y: 26 }, { x: 40, y: 37 }, { x: 47, y: 37 }];
+  }
+  return [start, { x: 126.5, y: 144 }, { x: 170, y: 144 }, { x: 205, y: 147 }];
+}
+
 function makeVehicle(
   id: string,
   plate: string,
@@ -186,16 +296,16 @@ function buildInitialFleet(mode: SimMode): SimVehicle[] {
     v202.isRerouting = true;
 
     return [
-      makeVehicle('VEH-101', 'VNT-1014', 'civilian', [{ x: 113.5, y: 42 }, { x: 113.5, y: 162 }], 48, '#2563EB', 95),
+      makeVehicle('VEH-101', 'VNT-1014', 'civilian', [{ x: 113.5, y: 36 }, { x: 113.5, y: 162 }], 48, '#2563EB', 95),
       makeVehicle('VIO-901', 'VNT-9019', 'violator', [{ x: 170, y: 78.5 }, { x: 8, y: 78.5 }], 64, '#DC2626', 62),
       makeVehicle('VEH-102', 'VNT-1028', 'autonomous', [{ x: 204, y: 78.5 }, { x: 8, y: 78.5 }], 44, '#0284C7', 96),
       v201,
       v202,
-      makeVehicle('VEH-203', 'VNT-2039', 'civilian', [{ x: 126.5, y: 148 }, { x: 126.5, y: 8 }], 42, '#475569', 94),
+      makeVehicle('VEH-203', 'VNT-2039', 'civilian', [{ x: 126.5, y: 152 }, { x: 126.5, y: 8 }], 42, '#475569', 94),
       makeVehicle('VEH-204', 'VNT-2045', 'civilian', [{ x: 30, y: 91.5 }, { x: 232, y: 91.5 }], 45, '#64748B', 91),
-      makeVehicle('VEH-205', 'VNT-2052', 'civilian', [{ x: 113.5, y: 12 }, { x: 113.5, y: 162 }], 40, '#334155', 93),
+      makeVehicle('VEH-205', 'VNT-2052', 'civilian', [{ x: 113.5, y: 8 }, { x: 113.5, y: 162 }], 40, '#334155', 93),
       makeVehicle('VEH-206', 'VNT-2066', 'civilian', [{ x: 228, y: 78.5 }, { x: 8, y: 78.5 }], 40, '#475569', 90),
-      makeVehicle('VEH-207', 'VNT-2073', 'civilian', [{ x: 126.5, y: 118 }, { x: 126.5, y: 8 }], 42, '#3B82F6', 94),
+      makeVehicle('VEH-207', 'VNT-2073', 'civilian', [{ x: 126.5, y: 128 }, { x: 126.5, y: 8 }], 42, '#3B82F6', 94),
       policeStandby,
       ambStandby,
     ];
@@ -253,6 +363,12 @@ interface SimulationContextValue {
   selectedVehicle: SimVehicle;
   preventedCount: number;
   lifecycle: EmergencyLifecycleState | null;
+  soundEnabled: boolean;
+  wsConnected: boolean;
+  notifications: GlobalNotification[];
+  unreadCount: number;
+  trustHistory: Record<string, Array<{ t: number; score: number }>>;
+  trafficDensity: number;
   setMode: (mode: SimMode) => void;
   toggleRunning: () => void;
   cycleV2VRadius: () => void;
@@ -261,11 +377,17 @@ interface SimulationContextValue {
   toggleFollowSelected: () => void;
   toggleAllRings: () => void;
   toggleSensors: () => void;
+  toggleSound: () => void;
+  markAllNotificationsRead: () => void;
+  setTrafficDensity: (count: number) => void;
   setSelectedVehicleId: (id: string) => void;
   resetSimulation: (nextMode?: SimMode) => void;
   triggerFakeRoamer: () => void;
   triggerFakeSiren: () => void;
   triggerUnverifiedRumor: () => void;
+  triggerSybilAttack: () => void;
+  triggerGpsJamming: () => void;
+  triggerManualAccident: (zone: AccidentZone) => void;
 }
 
 const SimulationContext = createContext<SimulationContextValue | null>(null);
@@ -290,6 +412,17 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>('VEH-101');
   const [preventedCount, setPreventedCount] = useState(0);
   const [lifecycle, setLifecycle] = useState<EmergencyLifecycleState | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const [wsConnected, setWsConnected] = useState<boolean>(false);
+  const [notifications, setNotifications] = useState<GlobalNotification[]>([]);
+  const [trafficDensity, setTrafficDensityState] = useState<number>(16);
+  const [trustHistory, setTrustHistory] = useState<Record<string, Array<{ t: number; score: number }>>>(() => {
+    const init: Record<string, Array<{ t: number; score: number }>> = {};
+    for (const v of buildInitialFleet('prevention')) {
+      init[v.id] = [{ t: 0, score: v.trustScore }];
+    }
+    return init;
+  });
 
   const stateRef = useRef({
     mode,
@@ -298,11 +431,21 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     nsSignalGreen,
     v2vRadiusMeters,
     playbackSpeed,
+    soundEnabled,
     vehicles,
     waves,
     lifecycle,
     lastPairLogAt: new Map<string, number>(),
+    lastTrustSampleAt: 0,
     crashTriggeredAt: null as number | null,
+    activeCrash: null as {
+      id: string;
+      x: number;
+      y: number;
+      roadName: string;
+      involvedIds: [string, string];
+      involvedPlates: [string, string];
+    } | null,
     preventedSet: new Set<string>(),
     reroutedAt: new Map<string, number>(),
     holdTimeByVeh: new Map<string, number>(),
@@ -312,6 +455,100 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   stateRef.current.isRunning = isRunning;
   stateRef.current.v2vRadiusMeters = v2vRadiusMeters;
   stateRef.current.playbackSpeed = playbackSpeed;
+  stateRef.current.soundEnabled = soundEnabled;
+
+  const pushNotification = useCallback(
+    (title: string, detail: string, severity: GlobalNotification['severity'] = 'info') => {
+      setNotifications((prev) => [
+        {
+          id: `NOTIF-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          title,
+          detail,
+          severity,
+          timestamp: new Date().toLocaleTimeString(),
+          read: false,
+        },
+        ...prev.slice(0, 39),
+      ]);
+    },
+    []
+  );
+
+  const markAllNotificationsRead = useCallback(() => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+  }, []);
+
+  const unreadCount = notifications.filter((n) => !n.read).length;
+
+  // Live WebSocket client (/ws/live) for real-time cross-tab Admin/Driver sync
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let ws: WebSocket | null = null;
+    let reconnectTimer: number | null = null;
+    let closed = false;
+
+    const connect = () => {
+      if (closed) return;
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${proto}//${window.location.host}/ws/live`;
+      try {
+        ws = new WebSocket(wsUrl);
+        ws.onopen = () => setWsConnected(true);
+        ws.onclose = () => {
+          setWsConnected(false);
+          if (!closed) {
+            reconnectTimer = window.setTimeout(connect, 4000);
+          }
+        };
+        ws.onerror = () => {
+          setWsConnected(false);
+        };
+        ws.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(ev.data) as { event?: string; data?: Record<string, unknown> };
+            if (!msg.event || msg.event === 'CONNECTED' || msg.event === 'ACK') return;
+            const d = msg.data ?? {};
+            if (msg.event === 'ACCIDENT_REPORT') {
+              pushNotification(
+                `WS Sync: Accident on ${String(d.road_name ?? 'Urban Corridor')}`,
+                `Vehicles: ${Array.isArray(d.involved_vehicles) ? d.involved_vehicles.join(' × ') : 'Active collision'}`,
+                'critical'
+              );
+            } else if (msg.event === 'POLICE_DISPATCH') {
+              pushNotification(
+                `WS Sync: Police ${String(d.assigned_unit ?? 'POL-601')} Dispatched`,
+                `${String(d.offender_id ?? 'Offender')} — ${String(d.misbehavior_type ?? 'Violation')}`,
+                'warning'
+              );
+            } else if (msg.event === 'ML_DETECTION') {
+              pushNotification(
+                `XGBoost Detection: ${String(d.attack_type ?? 'Anomaly')}`,
+                `${String(d.vehicle_id ?? 'Vehicle')} flagged (${String(d.confidence ?? '')}% conf · Trust ${String(d.trust_score ?? '')})`,
+                'critical'
+              );
+            } else if (msg.event === 'POLICE_STATUS_UPDATED') {
+              pushNotification(
+                `Case ${String(d.report_id ?? '')} → ${String(d.dispatch_status ?? '')}`,
+                `Updated for ${String(d.offender_id ?? 'Vehicle')}`,
+                'success'
+              );
+            }
+          } catch {
+            // ignore non-JSON frames
+          }
+        };
+      } catch {
+        setWsConnected(false);
+      }
+    };
+
+    connect();
+    return () => {
+      closed = true;
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      ws?.close();
+    };
+  }, [pushNotification]);
 
   const pushLog = useCallback((entry: Omit<SimLogEntry, 'id'>) => {
     setLogs((prev) => [
@@ -344,6 +581,7 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     stateRef.current.waves = [];
     stateRef.current.lastPairLogAt.clear();
     stateRef.current.crashTriggeredAt = null;
+    stateRef.current.activeCrash = null;
     stateRef.current.preventedSet.clear();
     stateRef.current.reroutedAt.clear();
     stateRef.current.holdTimeByVeh.clear();
@@ -398,6 +636,59 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const toggleFollowSelected = useCallback(() => setFollowSelected((f) => !f), []);
   const toggleAllRings = useCallback(() => setShowAllRings((r) => !r), []);
   const toggleSensors = useCallback(() => setShowSensors((s) => !s), []);
+  const toggleSound = useCallback(() => setSoundEnabled((s) => !s), []);
+
+  const setTrafficDensity = useCallback((desiredCount: number) => {
+    const clamped = Math.max(8, Math.min(24, Math.round(desiredCount)));
+    setTrafficDensityState(clamped);
+    const current = [...stateRef.current.vehicles];
+    const nonEmergency = current.filter(
+      (v) => v.role !== 'police' && v.role !== 'ambulance' && v.role !== 'violator' && v.role !== 'rogue'
+    );
+    const desiredCivilians = Math.max(6, clamped - 2);
+
+    if (nonEmergency.length < desiredCivilians) {
+      const toAdd = desiredCivilians - nonEmergency.length;
+      const ringRoutes = [OUTER_CITY_RING_NORTH, OUTER_CITY_RING_SOUTH, NORTH_ALT_ROUTE, SOUTH_ALT_ROUTE];
+      const colors = ['#0284C7', '#0D9488', '#6366F1', '#475569', '#0EA5E9', '#3B82F6'];
+      for (let k = 0; k < toAdd; k++) {
+        const num = 300 + Math.floor(Math.random() * 500);
+        const id = `VEH-${num}`;
+        if (current.some((v) => v.id === id)) continue;
+        const route = ringRoutes[(nonEmergency.length + k) % ringRoutes.length];
+        const startIdx = (k + 1) % Math.max(1, route.length - 1);
+        const spawned = makeVehicle(
+          id,
+          `VNT-${num}9`,
+          'civilian',
+          route,
+          42 + (k % 4) * 3,
+          colors[k % colors.length],
+          92,
+          startIdx
+        );
+        current.push(spawned);
+      }
+    } else if (nonEmergency.length > desiredCivilians) {
+      let removeCount = nonEmergency.length - desiredCivilians;
+      for (let idx = current.length - 1; idx >= 0 && removeCount > 0; idx--) {
+        const v = current[idx];
+        if (
+          v.role === 'civilian' &&
+          !v.isCrashed &&
+          v.id !== 'VEH-101' &&
+          v.id !== 'VEH-102' &&
+          v.id !== stateRef.current.vehicles[0]?.id
+        ) {
+          current.splice(idx, 1);
+          removeCount--;
+        }
+      }
+    }
+
+    stateRef.current.vehicles = current;
+    setVehicles(current);
+  }, []);
 
   const cycleV2VRadius = useCallback(() => {
     setV2vRadiusMeters((curr) => {
@@ -462,6 +753,30 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       senderId: 'ROG-901',
     });
 
+    if (stateRef.current.soundEnabled) playSecurityAlertTone();
+    pushNotification(
+      'Rogue Roamer ROG-901 Flagged',
+      'Position & Speed Spoofing detected. POL-601 dispatched & live XGBoost/XAI audit triggered.',
+      'critical'
+    );
+
+    // Live Simulator → XGBoost + TreeSHAP/LIME + Dynamic Trust Backend Pipeline
+    vanetApi
+      .analyzePrediction({
+        vehicle_id: 'ROG-901',
+        license_plate: 'VNT-9901',
+        features: {
+          pos_x1: 752.8, pos_y1: 148.9, spd_x1: 11.2, spd_y1: 1.5,
+          pos_x2: 1380.4, pos_y2: 912.6, spd_x2: 12.1, spd_y2: 1.4,
+          speed_mag1: 11.3, speed_mag2: 12.18, delta_t: 0.25,
+          delta_pos_x: 627.6, delta_pos_y: 763.7, delta_pos_magnitude: 988.5,
+          delta_spd_x: 0.9, delta_spd_y: -0.1, delta_spd_magnitude: 0.91,
+          acceleration_magnitude: 3.64, heading_angle1: 0.13, heading_angle2: 0.12,
+          pos_residual: 985.7,
+        },
+      })
+      .catch(() => {});
+
     vanetApi
       .postPoliceReport({
         offender_id: 'ROG-901',
@@ -475,11 +790,17 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         dispatch_status: 'DISPATCHED',
       })
       .catch(() => {});
-  }, [emitWave, pushLog]);
+  }, [emitWave, pushLog, pushNotification]);
 
   const triggerFakeSiren = useCallback(() => {
     const t = stateRef.current.elapsedSec;
+    if (stateRef.current.soundEnabled) playSecurityAlertTone();
     emitWave(HUB_X, HUB_Y, '#D97706', 'FAKE SIREN REJECTED', 80);
+    pushNotification(
+      'Fake Emergency Siren Rejected',
+      'HMAC-SHA256 verification failed for ROG-FAKE-SIREN. Priority denied.',
+      'warning'
+    );
     pushLog({
       elapsedSec: t,
       category: 'ALERT',
@@ -495,7 +816,7 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         emergency_type: 'Ambulance',
       })
       .catch(() => {});
-  }, [emitWave, pushLog]);
+  }, [emitWave, pushLog, pushNotification]);
 
   const triggerUnverifiedRumor = useCallback(() => {
     const t = stateRef.current.elapsedSec;
@@ -508,6 +829,258 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       detail: 'Low-trust sender claimed fake road blockage without authority signature or peer corroboration. Ignored cleanly.',
     });
   }, [emitWave, pushLog]);
+
+  const triggerSybilAttack = useCallback(() => {
+    const t = stateRef.current.elapsedSec;
+    if (stateRef.current.soundEnabled) playSecurityAlertTone();
+    const ghosts: SimVehicle[] = [
+      makeVehicle('SYB-801', 'VNT-SYB1', 'rogue', [{ x: 113.5, y: 58 }, { x: 113.5, y: 158 }], 58, '#9333EA', 14),
+      makeVehicle('SYB-802', 'VNT-SYB2', 'rogue', [{ x: 156, y: 78.5 }, { x: 18, y: 78.5 }], 60, '#9333EA', 12),
+    ].map((g) => ({ ...g, isAttacking: true, attackType: 'Sybil Ghost Identity Spoofing' }));
+
+    const nextFleet = [
+      ...stateRef.current.vehicles.filter((v) => !v.id.startsWith('SYB-')),
+      ...ghosts,
+    ];
+    stateRef.current.vehicles = nextFleet;
+    setVehicles(nextFleet);
+    setSelectedVehicleId('SYB-801');
+    emitWave(HUB_X, HUB_Y, '#9333EA', 'SYBIL ATTACK DETECTED', 115);
+
+    pushNotification(
+      'Sybil Attack Blocked (SYB-801 / SYB-802)',
+      '2 spoofed ghost identities detected & sent to live XGBoost + TreeSHAP pipeline.',
+      'critical'
+    );
+    pushLog({
+      elapsedSec: t,
+      category: 'ALERT',
+      severity: 'critical',
+      title: 'Sybil Attack Detected — Ghost IDs SYB-801 & SYB-802',
+      detail: 'Multiple fabricated BSM identities from same radio source flagged by XGBoost + RSU trust guard.',
+      senderId: 'SYB-801',
+    });
+
+    vanetApi
+      .analyzePrediction({
+        vehicle_id: 'SYB-801',
+        license_plate: 'VNT-SYB1',
+        features: {
+          pos_x1: 780.0, pos_y1: 410.0, spd_x1: 8.17, spd_y1: -2.05,
+          pos_x2: 780.0, pos_y2: 410.0, spd_x2: 10.08, spd_y2: -2.46,
+          speed_mag1: 8.42, speed_mag2: 10.38, delta_t: 1.0,
+          delta_pos_x: 0.0, delta_pos_y: 0.0, delta_pos_magnitude: 0.0,
+          delta_spd_x: 1.91, delta_spd_y: -0.4, delta_spd_magnitude: 1.95,
+          acceleration_magnitude: 1.95, heading_angle1: -0.24, heading_angle2: -0.23,
+          pos_residual: 8.42,
+        },
+      })
+      .catch(() => {});
+
+    vanetApi
+      .postPoliceReport({
+        offender_id: 'SYB-801',
+        offender_plate: 'VNT-SYB1',
+        misbehavior_type: 'Sybil Ghost Identity Attack',
+        gps_lat: 0.0,
+        gps_lng: 0.0,
+        road_name: 'Central Hub Intersection',
+        area_name: 'Central Hub Zone',
+        evidence: 'Multiple forged V2V identities detected simultaneously with identical kinematic signatures.',
+        dispatch_status: 'DISPATCHED',
+      })
+      .catch(() => {});
+  }, [emitWave, pushLog, pushNotification]);
+
+  const triggerGpsJamming = useCallback(() => {
+    const t = stateRef.current.elapsedSec;
+    if (stateRef.current.soundEnabled) playSecurityAlertTone();
+    const target = stateRef.current.vehicles.find((v) => v.id === 'VEH-102') ?? stateRef.current.vehicles[0];
+    if (target) {
+      target.trustScore = Math.max(25, target.trustScore - 28);
+      target.isAttacking = true;
+      target.attackType = 'GPS Signal Jamming / Speed Spike';
+    }
+    emitWave(target?.x ?? HUB_X, target?.y ?? HUB_Y, '#EA580C', 'GPS JAMMING DETECTED', 105);
+    pushNotification(
+      'GPS Jamming & Speed Spike Detected',
+      `Anomalous acceleration spike on ${target?.id ?? 'VEH-102'} sent to XGBoost + XAI.`,
+      'warning'
+    );
+    pushLog({
+      elapsedSec: t,
+      category: 'ALERT',
+      severity: 'critical',
+      title: `GPS Jamming Anomaly — ${target?.id ?? 'VEH-102'}`,
+      detail: 'Sudden 50 m/s² kinematic residual triggered XGBoost + TreeSHAP audit and trust score drop.',
+      senderId: target?.id ?? 'VEH-102',
+    });
+
+    vanetApi
+      .analyzePrediction({
+        vehicle_id: target?.id ?? 'VEH-102',
+        license_plate: target?.plate ?? 'VNT-1028',
+        features: {
+          pos_x1: 610.0, pos_y1: 520.0, spd_x1: 10.0, spd_y1: 0.0,
+          pos_x2: 620.5, pos_y2: 520.0, spd_x2: 58.0, spd_y2: 14.0,
+          speed_mag1: 10.0, speed_mag2: 59.67, delta_t: 1.0,
+          delta_pos_x: 10.5, delta_pos_y: 0.0, delta_pos_magnitude: 10.5,
+          delta_spd_x: 48.0, delta_spd_y: 14.0, delta_spd_magnitude: 50.0,
+          acceleration_magnitude: 50.0, heading_angle1: 0.0, heading_angle2: 0.24,
+          pos_residual: 0.5,
+        },
+      })
+      .catch(() => {});
+  }, [emitWave, pushLog, pushNotification]);
+
+  const triggerManualAccident = useCallback(
+    (zone: AccidentZone) => {
+      const zoneCoords: Record<AccidentZone, { x: number; y: number; road: string }> = {
+        hub: { x: 113.5, y: 78.5, road: 'Central Hub Intersection' },
+        north: { x: 113.5, y: 46, road: 'North Main Avenue' },
+        south: { x: 126.5, y: 122, road: 'South Main Avenue' },
+        east: { x: 162, y: 78.5, road: 'East Central Avenue' },
+        west: { x: 78, y: 91.5, road: 'West Central Avenue' },
+      };
+      const cfg = zoneCoords[zone];
+      const nextTime = stateRef.current.elapsedSec;
+      const fleet =
+        stateRef.current.mode === 'emergency'
+          ? stateRef.current.vehicles.map((v) => ({ ...v }))
+          : buildInitialFleet('emergency');
+
+      const carA = fleet.find((v) => v.role === 'violator') ?? fleet[0];
+      const carB =
+        fleet.find((v) => v.id !== carA.id && v.role !== 'police' && v.role !== 'ambulance') ??
+        fleet[1];
+      const pol = fleet.find((v) => v.id === 'POL-601');
+      const amb = fleet.find((v) => v.id === 'AMB-701');
+
+      carA.x = cfg.x - 1.2;
+      carA.y = cfg.y;
+      carA.isCrashed = true;
+      carA.speedKmh = 0;
+      carA.vx = 0;
+      carA.vy = 0;
+      carA.isBraking = true;
+      carA.safetyAction = 'CRASHED / HAZARD';
+      carA.trustScore = Math.max(15, carA.trustScore - 35);
+
+      carB.x = cfg.x + 1.2;
+      carB.y = cfg.y;
+      carB.isCrashed = true;
+      carB.speedKmh = 0;
+      carB.vx = 0;
+      carB.vy = 0;
+      carB.isBraking = true;
+      carB.safetyAction = 'CRASHED / HAZARD';
+
+      if (pol) {
+        pol.x = 25;
+        pol.y = 37;
+        pol.cruiseKmh = 84;
+        pol.speedKmh = 62;
+        pol.routeWaypoints = buildEmergencyRoadRoute('police', pol.x, pol.y, cfg.x, cfg.y);
+        pol.waypointIdx = 1;
+        pol.safetyAction = 'POLICE EN ROUTE TO ACCIDENT';
+        pol.trail = [{ x: pol.x, y: pol.y }];
+      }
+      if (amb) {
+        amb.x = 183;
+        amb.y = 147;
+        amb.cruiseKmh = 84;
+        amb.speedKmh = 62;
+        amb.routeWaypoints = buildEmergencyRoadRoute('ambulance', amb.x, amb.y, cfg.x, cfg.y);
+        amb.waypointIdx = 1;
+        amb.safetyAction = 'AMBULANCE EN ROUTE TO ACCIDENT';
+        amb.trail = [{ x: amb.x, y: amb.y }];
+      }
+
+      const accId = `ACC-${Date.now().toString().slice(-4)}`;
+      stateRef.current.mode = 'emergency';
+      stateRef.current.vehicles = fleet;
+      stateRef.current.crashTriggeredAt = nextTime;
+      stateRef.current.activeCrash = {
+        id: accId,
+        x: cfg.x,
+        y: cfg.y,
+        roadName: cfg.road,
+        involvedIds: [carA.id, carB.id],
+        involvedPlates: [carA.plate, carB.plate],
+      };
+
+      const nextLife: EmergencyLifecycleState = {
+        stage: 5,
+        label: `ACCIDENT ALERT on ${cfg.road} — Police & Ambulance Dispatched Immediately`,
+        violatorPlate: carA.plate,
+        affectedPlate: carB.plate,
+        policeStatus: 'DISPATCHED · EN ROUTE TO ROAD',
+        rescueStatus: 'SOS DISPATCHED · EN ROUTE TO ROAD',
+        blockageRemainingSec: 300,
+        greenWaveActive: true,
+        roadCleared: false,
+      };
+      stateRef.current.lifecycle = nextLife;
+      setModeState('emergency');
+      setVehicles(fleet);
+      setLifecycle(nextLife);
+      setIsRunning(true);
+
+      if (stateRef.current.soundEnabled) {
+        playAccidentAlertBeep();
+        window.setTimeout(() => playEmergencySirenPulse(), 420);
+      }
+
+      emitWave(cfg.x, cfg.y, '#DC2626', 'ACCIDENT DETECTED', 130);
+      emitWave(40, 28, '#2563EB', 'POLICE DISPATCHED', 80);
+      emitWave(198, 138, '#059669', 'AMBULANCE DISPATCHED', 80);
+
+      const acc: SimAccident = {
+        id: accId,
+        elapsedSec: nextTime,
+        involvedIds: [carA.id, carB.id],
+        involvedPlates: [carA.plate, carB.plate],
+        roadName: cfg.road,
+        x: cfg.x,
+        y: cfg.y,
+        severity: 'Critical',
+        policeDispatched: true,
+        rescueDispatched: true,
+        blockageRemainingSec: 300,
+        cleared: false,
+      };
+      setAccidents((prev) => [acc, ...prev]);
+      pushNotification(
+        `ACCIDENT ALERT — ${cfg.road}`,
+        `${carA.id} × ${carB.id} collided. POL-601 & AMB-701 dispatched immediately onto ${cfg.road}.`,
+        'critical'
+      );
+      pushLog({
+        elapsedSec: nextTime,
+        category: 'ALERT',
+        severity: 'critical',
+        title: `ACCIDENT ALERT — ${carA.id} × ${carB.id} on ${cfg.road}`,
+        detail: `Collision detected on ${cfg.road}. POL-601 & AMB-701 dispatched immediately with Green Wave.`,
+        senderId: carA.id,
+        receiverId: carB.id,
+      });
+
+      vanetApi
+        .postSimulationAccident({
+          accident_id: accId,
+          involved_vehicles: [carA.id, carB.id],
+          involved_plates: [carA.plate, carB.plate],
+          gps_lat: 0.0,
+          gps_lng: 0.0,
+          road_name: cfg.road,
+          area_name: cfg.road,
+          severity: 'Critical',
+          notified_vehicles_count: Math.max(0, fleet.length - 2),
+        })
+        .catch(() => {});
+    },
+    [emitWave, pushLog, pushNotification]
+  );
 
   // 20 Hz Autonomous Physics, Safe-Headway, Brake/Boost/Alt-Route & OBB-SAT Loop
   useEffect(() => {
@@ -674,7 +1247,17 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
               v.vx = 0;
               v.vy = 0;
               v.isBraking = true;
-              v.safetyAction = v.role === 'police' ? 'STATION BAY 2 (FIR)' : 'HOSPITAL BAY 2';
+              const returningToBay = Boolean(nextLifecycle && nextLifecycle.stage >= 9);
+              if (returningToBay) {
+                v.safetyAction = v.role === 'police' ? 'STATION BAY 2 (FIR)' : 'HOSPITAL BAY 2';
+              } else {
+                v.safetyAction =
+                  v.role === 'police' ? 'ON SCENE · SECURING ROAD' : 'ON SCENE · RESCUE 1122';
+                if (nextLifecycle && nextLifecycle.stage >= 3 && nextLifecycle.stage < 9) {
+                  if (v.role === 'police') nextLifecycle.policeStatus = 'ON SCENE · SECURING';
+                  if (v.role === 'ambulance') nextLifecycle.rescueStatus = 'ON SCENE · TREATING';
+                }
+              }
               continue;
             }
           } else if (v.waypointIdx < v.routeWaypoints.length - 1) {
@@ -724,6 +1307,23 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
         // VIO-901 in emergency mode intentionally ignores red light & brakes so real crash demo occurs
         const isIntentionalViolator = curMode === 'emergency' && v.role === 'violator';
+        const isEmergencyVictim =
+          curMode === 'emergency' &&
+          v.id === 'VEH-101' &&
+          (nextLifecycle?.stage ?? 1) < 3 &&
+          stateRef.current.crashTriggeredAt === null;
+        const isEmergencyResponder = v.role === 'police' || v.role === 'ambulance';
+
+        if (isEmergencyResponder) {
+          action =
+            nextLifecycle && nextLifecycle.stage >= 9
+              ? v.role === 'police'
+                ? 'ESCORTING TO BAY 2'
+                : 'TRANSPORTING TO HOSPITAL'
+              : v.role === 'police'
+              ? 'POLICE EN ROUTE TO ACCIDENT'
+              : 'AMBULANCE EN ROUTE TO ACCIDENT';
+        }
 
         // 2a) Traffic Signal Stop Bars (respect RED signals unless already past stop bar)
         if (!isIntentionalViolator && v.role !== 'police' && v.role !== 'ambulance') {
@@ -796,7 +1396,7 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
         // 2c) Same-Lane Forward Headway Braking (ONLY same-direction lead cars or crashed obstacles — NEVER perpendicular crossers!)
         let sameLaneLeadStopped = false;
-        if (!isIntentionalViolator) {
+        if (!isIntentionalViolator && !isEmergencyResponder) {
           const vMs = v.speedKmh / 3.6;
           const stopDist = vMs * 0.4 + (vMs * vMs) / (2 * 7.2);
           let minAheadGap = Infinity;
@@ -843,11 +1443,12 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         }
 
         // 2d) Cross-Traffic & Merge Autonomous Conflict Resolution (BRAKE OR FASTEN SPEED TO CLEAR!)
-        if (!isIntentionalViolator) {
+        if (!isIntentionalViolator && !isEmergencyResponder) {
           const myLinks = pairRisks.get(v.id) ?? [];
           for (const lk of myLinks) {
             if (!lk.isApproaching || (lk.riskLevel !== 'HIGH' && lk.riskLevel !== 'MEDIUM')) continue;
             const peerId = lk.fromId === v.id ? lk.toId : lk.fromId;
+            if (isEmergencyVictim && peerId === 'VIO-901') continue;
             const peer = list.find((p) => p.id === peerId);
             if (!peer) continue;
 
@@ -899,17 +1500,28 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           }
         }
 
-        // 2e) Emergency Mode Slowdown Perimeter for Approaching Vehicles
-        if (curMode === 'emergency' && nextLifecycle && nextLifecycle.stage >= 3 && nextLifecycle.stage < 10) {
-          if (v.id === 'VEH-203' || v.id === 'VEH-204' || v.id === 'VEH-205' || v.id === 'VEH-206') {
-            const dHub = Math.hypot(v.x - HUB_X, v.y - HUB_Y);
-            if (dHub < 48) {
+        // 2e) Emergency Mode Slowdown Perimeter for ALL Approaching Civilian Vehicles around active crash
+        if (
+          curMode === 'emergency' &&
+          !isEmergencyResponder &&
+          stateRef.current.activeCrash &&
+          nextLifecycle &&
+          nextLifecycle.stage >= 3 &&
+          nextLifecycle.stage < 10
+        ) {
+          const crashPos = stateRef.current.activeCrash;
+          const dxC = crashPos.x - v.x;
+          const dyC = crashPos.y - v.y;
+          const dCrash = Math.hypot(dxC, dyC);
+          const headingTowardCrash = dxC * fx + dyC * fy > 0;
+          if (headingTowardCrash && dCrash < 44 && !v.isRerouting) {
+            if (dCrash < 26) {
               desiredKmh = 0;
               urgentBrake = true;
-              action = 'INCIDENT AHEAD · STOPPED';
+              action = 'ACCIDENT AHEAD · STOPPED';
             } else {
-              desiredKmh = Math.min(desiredKmh, 22);
-              action = 'SLOW DOWN WARNING';
+              desiredKmh = Math.min(desiredKmh, 18);
+              action = 'ACCIDENT ALERT · SLOWING';
             }
           }
         }
@@ -932,7 +1544,8 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         const prevHold = stateRef.current.holdTimeByVeh.get(v.id) ?? 0;
         let blockedPhysically = false;
         let blockingBySameLane = false;
-        if (!isIntentionalViolator) {
+        let minPhysicalNextDist = Infinity;
+        if (!isIntentionalViolator && !isEmergencyResponder) {
           const egoOnMain =
             Math.abs(v.x - 113.5) < 4 ||
             Math.abs(v.x - 126.5) < 4 ||
@@ -941,6 +1554,8 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
           for (const o of list) {
             if (o.id === v.id) continue;
+            if (isEmergencyVictim && o.id === 'VIO-901') continue;
+            if (o.role === 'police' || o.role === 'ambulance') continue;
             const dx = o.x - v.x;
             const dy = o.y - v.y;
             const forward = dx * fx + dy * fy;
@@ -949,6 +1564,7 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             if (lateral > 4.6) continue;
             const curDist = Math.hypot(dx, dy);
             const nextDist = Math.hypot(o.x - candX, o.y - candY);
+            if (nextDist < minPhysicalNextDist) minPhysicalNextDist = nextDist;
             if (nextDist < SAFE_CENTER_GAP_M && nextDist < curDist) {
               const hDot = fx * Math.cos(o.headingRad) + fy * Math.sin(o.headingRad);
               const peerOnMain =
@@ -978,9 +1594,16 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           }
         }
 
-        // Fast 1.2s Anti-Stall Release for any non-red-light, non-same-lane hold
+        // Fast 1.2s Anti-Stall Release ONLY when no vehicle is physically overlapping in front
         const isAtRedLight = action === 'RED SIGNAL STOP';
-        if (blockedPhysically && !isAtRedLight && !blockingBySameLane && !sameLaneLeadStopped && prevHold > 1.2) {
+        if (
+          blockedPhysically &&
+          !isAtRedLight &&
+          !blockingBySameLane &&
+          !sameLaneLeadStopped &&
+          minPhysicalNextDist >= 6.8 &&
+          prevHold > 1.2
+        ) {
           blockedPhysically = false;
           v.speedKmh = Math.max(v.speedKmh, 26);
           action = 'AUTO BOOST · CLEARING';
@@ -1010,10 +1633,9 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         }
       }
 
-      // 3) 10-Stage Emergency Lifecycle & Real OBB-SAT Accident Detection
+      // 3) 10-Stage Emergency Lifecycle & Real OBB-SAT Overlap Accident Detection for ALL Vehicles
       if (curMode === 'emergency' && nextLifecycle) {
         const vio = list.find((v) => v.id === 'VIO-901');
-        const vic = list.find((v) => v.id === 'VEH-101');
         const pol = list.find((v) => v.id === 'POL-601');
         const amb = list.find((v) => v.id === 'AMB-701');
 
@@ -1031,111 +1653,200 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           });
         }
 
-        if (
-          nextLifecycle.stage === 2 &&
-          vio &&
-          vic &&
-          (obbIntersects(vio, vic) || Math.hypot(vio.x - vic.x, vio.y - vic.y) < 7.2)
-        ) {
-          vio.isCrashed = true;
-          vic.isCrashed = true;
-          vio.speedKmh = 0;
-          vic.speedKmh = 0;
-          stateRef.current.crashTriggeredAt = nextTime;
+        // Detect ANY real vehicle-to-vehicle OBB overlap in Emergency Mode (not just one hardcoded pair!)
+        if (stateRef.current.crashTriggeredAt === null) {
+          let collidedPair: [SimVehicle, SimVehicle] | null = null;
+          for (let i = 0; i < list.length && !collidedPair; i++) {
+            const a = list[i];
+            if (a.role === 'police' || a.role === 'ambulance' || a.isCrashed) continue;
+            if (a.routeWaypoints.length < 2) continue;
+            for (let j = i + 1; j < list.length; j++) {
+              const b = list[j];
+              if (b.role === 'police' || b.role === 'ambulance' || b.isCrashed) continue;
+              if (b.routeWaypoints.length < 2) continue;
+              // Require at least one of them to be actively moving to avoid static bay false triggers
+              if (a.speedKmh < 1 && b.speedKmh < 1) continue;
+              if (obbIntersects(a, b)) {
+                collidedPair = [a, b];
+                break;
+              }
+            }
+          }
 
-          nextLifecycle.stage = 3;
-          nextLifecycle.label = 'OBB-SAT Collision Detected — Alerting Police & Rescue 1122';
-          nextLifecycle.blockageRemainingSec = 300;
-          emitWave((vio.x + vic.x) / 2, (vio.y + vic.y) / 2, '#DC2626', 'ACCIDENT DETECTED', 120);
+          if (collidedPair) {
+            const [carA, carB] = collidedPair;
+            carA.isCrashed = true;
+            carB.isCrashed = true;
+            carA.speedKmh = 0;
+            carB.speedKmh = 0;
+            carA.vx = 0;
+            carA.vy = 0;
+            carB.vx = 0;
+            carB.vy = 0;
+            carA.isBraking = true;
+            carB.isBraking = true;
+            carA.safetyAction = 'CRASHED / HAZARD';
+            carB.safetyAction = 'CRASHED / HAZARD';
 
-          const acc: SimAccident = {
-            id: `ACC-${Date.now().toString().slice(-4)}`,
-            elapsedSec: nextTime,
-            involvedIds: ['VIO-901', 'VEH-101'],
-            involvedPlates: ['VNT-9019', 'VNT-1014'],
-            roadName: 'Central Hub Intersection',
-            x: (vio.x + vic.x) / 2,
-            y: (vio.y + vic.y) / 2,
-            severity: 'Critical',
-            policeDispatched: true,
-            rescueDispatched: true,
-            blockageRemainingSec: 300,
-            cleared: false,
-          };
-          setAccidents((prev) => [acc, ...prev]);
+            const accX = Number(((carA.x + carB.x) / 2).toFixed(1));
+            const accY = Number(((carA.y + carB.y) / 2).toFixed(1));
+            const roadName = resolveRoadName(accX, accY);
 
-          pushLog({
-            elapsedSec: nextTime,
-            category: 'ALERT',
-            severity: 'critical',
-            title: 'ACCIDENT DETECTED (OBB-SAT 4.6m × 2.0m)',
-            detail: 'VIO-901 (VNT-9019) collided with VEH-101 (VNT-1014) at Central Hub.',
-          });
+            const accId = `ACC-${Date.now().toString().slice(-4)}`;
+            stateRef.current.crashTriggeredAt = nextTime;
+            stateRef.current.activeCrash = {
+              id: accId,
+              x: accX,
+              y: accY,
+              roadName,
+              involvedIds: [carA.id, carB.id],
+              involvedPlates: [carA.plate, carB.plate],
+            };
 
-          vanetApi
-            .postSimulationAccident({
-              involved_vehicles: ['VIO-901', 'VEH-101'],
-              involved_plates: ['VNT-9019', 'VNT-1014'],
-              gps_lat: 0.0,
-              gps_lng: 0.0,
-              road_name: 'Central Hub Intersection',
-              area_name: 'Central Hub',
+            carA.trustScore = Math.max(15, carA.trustScore - 30);
+            if (stateRef.current.soundEnabled) {
+              playAccidentAlertBeep();
+              window.setTimeout(() => playEmergencySirenPulse(), 420);
+            }
+
+            // IMMEDIATE DUAL DISPATCH: Police (POL-601) & Ambulance (AMB-701) head straight onto the accident road!
+            if (pol) {
+              pol.cruiseKmh = 84;
+              pol.speedKmh = 62;
+              pol.routeWaypoints = buildEmergencyRoadRoute('police', pol.x, pol.y, accX, accY);
+              pol.waypointIdx = 1;
+              pol.safetyAction = 'POLICE EN ROUTE TO ACCIDENT';
+              pol.trail = [{ x: pol.x, y: pol.y }];
+            }
+            if (amb) {
+              amb.cruiseKmh = 84;
+              amb.speedKmh = 62;
+              amb.routeWaypoints = buildEmergencyRoadRoute('ambulance', amb.x, amb.y, accX, accY);
+              amb.waypointIdx = 1;
+              amb.safetyAction = 'AMBULANCE EN ROUTE TO ACCIDENT';
+              amb.trail = [{ x: amb.x, y: amb.y }];
+            }
+
+            nextLifecycle.stage = 5;
+            nextLifecycle.label = `ACCIDENT ALERT on ${roadName} — Police & Ambulance Dispatched Immediately`;
+            nextLifecycle.violatorPlate = carA.plate;
+            nextLifecycle.affectedPlate = carB.plate;
+            nextLifecycle.policeStatus = 'DISPATCHED · EN ROUTE TO ROAD';
+            nextLifecycle.rescueStatus = 'SOS DISPATCHED · EN ROUTE TO ROAD';
+            nextLifecycle.blockageRemainingSec = 300;
+            nextLifecycle.greenWaveActive = true;
+            nextLifecycle.roadCleared = false;
+
+            emitWave(accX, accY, '#DC2626', 'ACCIDENT DETECTED', 130);
+            emitWave(40, 28, '#2563EB', 'POLICE DISPATCHED', 80);
+            emitWave(198, 138, '#059669', 'AMBULANCE DISPATCHED', 80);
+
+            const acc: SimAccident = {
+              id: accId,
+              elapsedSec: nextTime,
+              involvedIds: [carA.id, carB.id],
+              involvedPlates: [carA.plate, carB.plate],
+              roadName,
+              x: accX,
+              y: accY,
               severity: 'Critical',
-              notified_vehicles_count: list.length - 2,
-            })
-            .catch(() => {});
+              policeDispatched: true,
+              rescueDispatched: true,
+              blockageRemainingSec: 300,
+              cleared: false,
+            };
+            setAccidents((prev) => [acc, ...prev]);
+
+            pushNotification(
+              `ACCIDENT ALERT — ${roadName}`,
+              `${carA.id} × ${carB.id} collided. POL-601 & AMB-701 dispatched immediately.`,
+              'critical'
+            );
+
+            pushLog({
+              elapsedSec: nextTime,
+              category: 'ALERT',
+              severity: 'critical',
+              title: `ACCIDENT ALERT — ${carA.id} × ${carB.id} on ${roadName}`,
+              detail: `OBB-SAT collision detected between ${carA.id} (${carA.plate}) and ${carB.id} (${carB.plate}) at (${accX}m, ${accY}m). Emergency alert broadcast to all nearby V2V vehicles.`,
+              senderId: carA.id,
+              receiverId: carB.id,
+            });
+            pushLog({
+              elapsedSec: nextTime,
+              category: 'POLICE',
+              severity: 'critical',
+              title: `NW Police Dispatched POL-601 → ${roadName}`,
+              detail: `Immediate dispatch onto ${roadName} to secure accident scene (${carA.plate} & ${carB.plate}).`,
+              senderId: 'POL-601',
+            });
+            pushLog({
+              elapsedSec: nextTime,
+              category: 'RESCUE',
+              severity: 'critical',
+              title: `Rescue 1122 Dispatched AMB-701 → ${roadName}`,
+              detail: `Authenticated HMAC ambulance rushing onto ${roadName} with Green Wave priority.`,
+              senderId: 'AMB-701',
+            });
+
+            // Live Simulator → XGBoost + XAI + Police + Routing Backend Sync
+            vanetApi
+              .postSimulationAccident({
+                accident_id: accId,
+                involved_vehicles: [carA.id, carB.id],
+                involved_plates: [carA.plate, carB.plate],
+                gps_lat: 0.0,
+                gps_lng: 0.0,
+                road_name: roadName,
+                area_name: roadName,
+                severity: 'Critical',
+                notified_vehicles_count: Math.max(0, list.length - 2),
+              })
+              .catch(() => {});
+
+            vanetApi
+              .postPoliceReport({
+                offender_id: carA.id,
+                offender_plate: carA.plate,
+                misbehavior_type: 'Red-Light Collision Violation',
+                gps_lat: 0.0,
+                gps_lng: 0.0,
+                road_name: roadName,
+                area_name: roadName,
+                evidence: `OBB-SAT collision with ${carB.id} (${carB.plate}) at (${accX}m, ${accY}m).`,
+                dispatch_status: 'DISPATCHED',
+              })
+              .catch(() => {});
+
+            vanetApi
+              .analyzePrediction({
+                vehicle_id: carA.id,
+                license_plate: carA.plate,
+                features: {
+                  pos_x1: 610.0, pos_y1: 520.0, spd_x1: 10.0, spd_y1: 0.0,
+                  pos_x2: 620.5, pos_y2: 520.0, spd_x2: 58.0, spd_y2: 14.0,
+                  speed_mag1: 10.0, speed_mag2: 59.67, delta_t: 1.0,
+                  delta_pos_x: 10.5, delta_pos_y: 0.0, delta_pos_magnitude: 10.5,
+                  delta_spd_x: 48.0, delta_spd_y: 14.0, delta_spd_magnitude: 50.0,
+                  acceleration_magnitude: 50.0, heading_angle1: 0.0, heading_angle2: 0.24,
+                  pos_residual: 0.5,
+                },
+              })
+              .catch(() => {});
+          }
         }
 
-        if (stateRef.current.crashTriggeredAt !== null) {
+        if (stateRef.current.crashTriggeredAt !== null && stateRef.current.activeCrash) {
           const sinceCrash = nextTime - stateRef.current.crashTriggeredAt;
+          const activeCrash = stateRef.current.activeCrash;
           if (nextLifecycle.stage < 10) {
             nextLifecycle.blockageRemainingSec = Math.max(0, Math.round(300 - sinceCrash * 10));
           }
 
-          if (nextLifecycle.stage === 3 && sinceCrash >= 1.2 && pol) {
-            nextLifecycle.stage = 4;
-            nextLifecycle.label = 'NW Police Station Dispatched POL-601';
-            nextLifecycle.policeStatus = 'REPORT RECEIVED · DISPATCHED';
-            pol.cruiseKmh = 64;
-            pol.routeWaypoints = [
-              { x: pol.x, y: pol.y },
-              { x: 108, y: 38 },
-              { x: 108, y: 74 },
-              { x: 54, y: 38 },
-            ];
-            pol.waypointIdx = 1;
-            emitWave(40, 28, '#2563EB', 'POLICE DISPATCHED', 75);
-            pushLog({
-              elapsedSec: nextTime,
-              category: 'POLICE',
-              severity: 'warning',
-              title: 'NW Police Station: POL-601 Dispatched',
-              detail: 'Automated ANPR & crash report filed (Offender: VNT-9019).',
-            });
-          } else if (nextLifecycle.stage === 4 && sinceCrash >= 2.4 && amb) {
-            nextLifecycle.stage = 5;
-            nextLifecycle.label = 'SE Rescue 1122 Dispatched AMB-701 (SOS)';
-            nextLifecycle.rescueStatus = 'SOS RECEIVED · DISPATCHED';
-            amb.cruiseKmh = 66;
-            amb.routeWaypoints = [
-              { x: amb.x, y: amb.y },
-              { x: 132, y: 132 },
-              { x: 132, y: 92 },
-              { x: 184, y: 132 },
-            ];
-            amb.waypointIdx = 1;
-            emitWave(198, 138, '#059669', 'RESCUE 1122 SOS', 75);
-            pushLog({
-              elapsedSec: nextTime,
-              category: 'RESCUE',
-              severity: 'warning',
-              title: 'Rescue 1122 SOS: AMB-701 Dispatched',
-              detail: 'Authenticated HMAC ambulance en route to Central Hub.',
-            });
-          } else if (nextLifecycle.stage === 5 && sinceCrash >= 3.8) {
+          if (nextLifecycle.stage === 5 && sinceCrash >= 1.2) {
             nextLifecycle.stage = 6;
             nextLifecycle.greenWaveActive = true;
-            nextLifecycle.label = 'Emergency Green Wave Signal Preemption Active';
+            nextLifecycle.label = `Emergency Green Wave Active — POL-601 & AMB-701 Rushing to ${activeCrash.roadName}`;
             pushLog({
               elapsedSec: nextTime,
               category: 'ACTION',
@@ -1143,54 +1854,71 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
               title: 'Emergency Green Wave Active',
               detail: 'Cross-corridor signals locked RED; POL-601 & AMB-701 hold uninterrupted GREEN priority.',
             });
-          } else if (nextLifecycle.stage === 6 && sinceCrash >= 5.5) {
+          } else if (nextLifecycle.stage === 6 && sinceCrash >= 2.6) {
             nextLifecycle.stage = 7;
             nextLifecycle.label = '5-Minute Blockage Alert & Bypass Rerouting Active';
-            emitWave(HUB_X, HUB_Y, '#E45D3F', 'ROAD BLOCKED · REROUTE', 105);
+            emitWave(activeCrash.x, activeCrash.y, '#E45D3F', 'ROAD BLOCKED · REROUTE', 105);
             pushLog({
               elapsedSec: nextTime,
               category: 'V2V',
               severity: 'warning',
-              title: 'Road Blockage Broadcast (5 min)',
-              detail: 'Approaching vehicles diverted onto outer emerald bypass routes.',
+              title: `Road Blockage Broadcast — ${activeCrash.roadName}`,
+              detail: 'Approaching vehicles alerted & diverted onto outer emerald bypass routes.',
             });
-          } else if (nextLifecycle.stage === 7 && sinceCrash >= 7.2) {
+          } else if (nextLifecycle.stage === 7 && sinceCrash >= 4.5) {
             nextLifecycle.stage = 8;
-            nextLifecycle.label = 'Slow-Down Alerts Broadcast to Approaching Lanes';
+            nextLifecycle.label = 'POL-601 & AMB-701 Securing Accident Road — Traffic Held';
             pushLog({
               elapsedSec: nextTime,
               category: 'V2V',
               severity: 'warning',
-              title: 'Approaching Traffic Warned',
-              detail: 'VEH-203..VEH-206 slowing down safely before Central Hub incident perimeter.',
+              title: 'Approaching Traffic Held Safely',
+              detail: `Vehicles approaching ${activeCrash.roadName} stopped safely behind emergency perimeter.`,
             });
-          } else if (nextLifecycle.stage === 8 && sinceCrash >= 10.0) {
+          } else if (nextLifecycle.stage === 8 && sinceCrash >= 10.5) {
             nextLifecycle.stage = 9;
-            nextLifecycle.label = 'Dual-Bay Escort — FIR Filed & Hospital Admission';
-            nextLifecycle.policeStatus = 'FIR FILED · BAY 2';
+            nextLifecycle.label = 'Dual-Bay Escort — Returning to Police Bay 2 & Hospital Bay 2';
+            nextLifecycle.policeStatus = 'ESCORTING · BAY 2';
             nextLifecycle.rescueStatus = 'PATIENT CARE · BAY 2';
-            if (vio) {
-              vio.isCrashed = false;
-              vio.x = 58;
-              vio.y = 38;
-              vio.speedKmh = 0;
-              vio.safetyAction = 'CUSTODY · BAY 2';
+            const [idA, idB] = activeCrash.involvedIds;
+            const cA = list.find((v) => v.id === idA);
+            const cB = list.find((v) => v.id === idB);
+            if (cA) {
+              cA.isCrashed = false;
+              cA.x = 58;
+              cA.y = 38;
+              cA.speedKmh = 0;
+              cA.routeWaypoints = [{ x: 58, y: 38 }];
+              cA.waypointIdx = 0;
+              cA.safetyAction = 'CUSTODY · BAY 2';
             }
-            if (vic) {
-              vic.isCrashed = false;
-              vic.x = 178;
-              vic.y = 132;
-              vic.speedKmh = 0;
-              vic.safetyAction = 'RESCUE 1122 · BAY 2';
+            if (cB) {
+              cB.isCrashed = false;
+              cB.x = 178;
+              cB.y = 132;
+              cB.speedKmh = 0;
+              cB.routeWaypoints = [{ x: 178, y: 132 }];
+              cB.waypointIdx = 0;
+              cB.safetyAction = 'RESCUE 1122 · BAY 2';
+            }
+            if (pol) {
+              pol.cruiseKmh = 72;
+              pol.routeWaypoints = buildEmergencyReturnRoute('police', pol.x, pol.y);
+              pol.waypointIdx = 1;
+            }
+            if (amb) {
+              amb.cruiseKmh = 72;
+              amb.routeWaypoints = buildEmergencyReturnRoute('ambulance', amb.x, amb.y);
+              amb.waypointIdx = 1;
             }
             pushLog({
               elapsedSec: nextTime,
               category: 'POLICE',
               severity: 'success',
               title: 'Dual-Bay Escort Completed',
-              detail: 'VIO-901 escorted to Police Bay 2 (FIR Filed); VEH-101 admitted to Hospital Bay 2.',
+              detail: `${idA} escorted to Police Bay 2 (FIR Filed); ${idB} admitted to Hospital Bay 2.`,
             });
-          } else if (nextLifecycle.stage === 9 && sinceCrash >= 14.5) {
+          } else if (nextLifecycle.stage === 9 && sinceCrash >= 16.0) {
             nextLifecycle.stage = 10;
             nextLifecycle.label = 'Road Cleared & Normal Traffic Signals Restored';
             nextLifecycle.policeStatus = 'CASE LOGGED';
@@ -1198,7 +1926,10 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             nextLifecycle.blockageRemainingSec = 0;
             nextLifecycle.greenWaveActive = false;
             nextLifecycle.roadCleared = true;
-            emitWave(HUB_X, HUB_Y, '#10B981', 'ROAD CLEARED', 95);
+            emitWave(activeCrash.x, activeCrash.y, '#10B981', 'ROAD CLEARED', 95);
+            vanetApi.clearRoutingAccident(activeCrash.id).catch(() => {});
+            stateRef.current.activeCrash = null;
+            stateRef.current.crashTriggeredAt = null;
             setAccidents((prev) =>
               prev.map((a, idx) => (idx === 0 ? { ...a, blockageRemainingSec: 0, cleared: true } : a))
             );
@@ -1213,6 +1944,21 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         }
       }
 
+      // Sample live trust score trend every 1.5s for Driver Cockpit trend chart
+      if (nextTime - stateRef.current.lastTrustSampleAt >= 1.5) {
+        stateRef.current.lastTrustSampleAt = nextTime;
+        setTrustHistory((prev) => {
+          const next = { ...prev };
+          for (const v of list) {
+            const series = next[v.id] ?? [];
+            const jitter = v.isAttacking ? -0.8 : v.isCrashed ? -0.4 : v.trustScore < 98 ? 0.15 : 0;
+            v.trustScore = Math.max(10, Math.min(99, Number((v.trustScore + jitter).toFixed(1))));
+            next[v.id] = [...series.slice(-24), { t: Number(nextTime.toFixed(1)), score: v.trustScore }];
+          }
+          return next;
+        });
+      }
+
       stateRef.current.vehicles = list;
       stateRef.current.lifecycle = nextLifecycle;
       setElapsedSec(nextTime);
@@ -1224,7 +1970,7 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }, 50);
 
     return () => window.clearInterval(timer);
-  }, [emitWave, pushLog]);
+  }, [emitWave, pushLog, pushNotification]);
 
   const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId) ?? vehicles[0];
 
@@ -1250,6 +1996,12 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         selectedVehicle,
         preventedCount,
         lifecycle,
+        soundEnabled,
+        wsConnected,
+        notifications,
+        unreadCount,
+        trustHistory,
+        trafficDensity,
         setMode,
         toggleRunning,
         cycleV2VRadius,
@@ -1258,11 +2010,17 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         toggleFollowSelected,
         toggleAllRings,
         toggleSensors,
+        toggleSound,
+        markAllNotificationsRead,
+        setTrafficDensity,
         setSelectedVehicleId,
         resetSimulation,
         triggerFakeRoamer,
         triggerFakeSiren,
         triggerUnverifiedRumor,
+        triggerSybilAttack,
+        triggerGpsJamming,
+        triggerManualAccident,
       }}
     >
       {children}

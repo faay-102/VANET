@@ -373,6 +373,39 @@ export interface SimAccident {
   cleared: boolean;
 }
 
+export interface EvaluationBenchmarkModel {
+  model: string;
+  accuracy: number;
+  precision: number;
+  recall: number;
+  f1: number;
+  roc_auc: number;
+  fpr: number;
+  fit_eval_sec: number;
+}
+
+export interface EvaluationBenchmarksResponse {
+  available: boolean;
+  baselines: EvaluationBenchmarkModel[];
+  confusion_matrix: {
+    tp: number;
+    tn: number;
+    fp: number;
+    fn: number;
+    accuracy: number;
+    precision: number;
+    recall: number;
+    f1: number;
+    roc_auc: number;
+  } | null;
+  per_class_recall: Array<{
+    class_id: string;
+    name: string;
+    samples: number;
+    recall: number;
+  }>;
+}
+
 export interface EmergencyLifecycleState {
   stage: number;
   label: string;

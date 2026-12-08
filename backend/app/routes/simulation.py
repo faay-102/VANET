@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 import uuid
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.database.store import (
@@ -201,14 +201,68 @@ def report_misbehavior_to_police(payload: PoliceReportPayload):
     return {"message": "Police command informed and patrol dispatched", "report": record}
 
 
+class PoliceStatusUpdatePayload(BaseModel):
+    dispatch_status: str = Field(
+        ...,
+        description="DISPATCHED | INVESTIGATING | FIR_FILED | RESOLVED",
+    )
+    notes: Optional[str] = None
+
+
+def _map_road_name_to_graph_ids(road_name: str) -> List[str]:
+    lower = road_name.lower()
+    if "central hub" in lower:
+        return ["ROAD_BC", "ROAD_CE"]
+    if "north main" in lower:
+        return ["ROAD_BC"]
+    if "south main" in lower:
+        return ["ROAD_DC"]
+    if "west central" in lower:
+        return ["ROAD_AD"]
+    if "east central" in lower:
+        return ["ROAD_CE"]
+    if "north arterial" in lower or "north bypass" in lower:
+        return ["ROAD_AB"]
+    if "south arterial" in lower or "south bypass" in lower:
+        return ["ROAD_CF"]
+    if "east arterial" in lower:
+        return ["ROAD_EF"]
+    return ["ROAD_BC"]
+
+
 @router.get("/police-reports")
 def get_police_reports() -> List[Dict[str, Any]]:
     return POLICE_REPORTS
 
 
+@router.patch("/police-reports/{report_id}/status")
+def update_police_report_status(report_id: str, payload: PoliceStatusUpdatePayload):
+    allowed = {"DISPATCHED", "INVESTIGATING", "FIR_FILED", "RESOLVED"}
+    normalized = payload.dispatch_status.strip().upper().replace(" ", "_")
+    if normalized not in allowed:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid status '{payload.dispatch_status}'. Must be one of {sorted(allowed)}.",
+        )
+    for idx, rep in enumerate(POLICE_REPORTS):
+        if rep.get("report_id") == report_id:
+            updated = {
+                **rep,
+                "dispatch_status": normalized,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }
+            if payload.notes:
+                updated["evidence"] = f"{rep.get('evidence', '')} | Note: {payload.notes}".strip(" |")
+            POLICE_REPORTS[idx] = updated
+            schedule_broadcast("POLICE_STATUS_UPDATED", updated)
+            return {"message": f"Report {report_id} updated to {normalized}", "report": updated}
+    raise HTTPException(status_code=404, detail=f"Police report '{report_id}' not found.")
+
+
 @router.post("/accident-report", status_code=status.HTTP_201_CREATED)
 def report_simulation_accident(payload: SimulationAccidentPayload):
     accident_id = payload.accident_id or f"ACC-{uuid.uuid4().hex[:6].upper()}"
+    graph_roads = _map_road_name_to_graph_ids(payload.road_name)
     record = {
         "accident_id": accident_id,
         "involved_vehicles": payload.involved_vehicles,
@@ -221,7 +275,7 @@ def report_simulation_accident(payload: SimulationAccidentPayload):
         "road_name": payload.road_name,
         "area_name": payload.area_name,
         "severity": payload.severity,
-        "affected_roads": [payload.road_name],
+        "affected_roads": graph_roads,
         "notified_vehicles_count": payload.notified_vehicles_count,
         "police_notified": payload.police_notified,
         "timestamp": datetime.now(timezone.utc).isoformat(),

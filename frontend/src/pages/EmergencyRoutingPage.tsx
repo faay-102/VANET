@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, KeyRound, Navigation, ShieldAlert, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, KeyRound, Navigation, ShieldAlert, XCircle } from 'lucide-react';
 import { vanetApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useSimulation } from '../context/SimulationContext';
 import type {
   EmergencyVehicleRecord,
   EmergencyVerifyResponse,
@@ -28,10 +29,25 @@ const EDGE_LABEL_OFFSET: Record<string, { dx: number; dy: number }> = {
   ROAD_CF: { dx: 0, dy: 24 },
 };
 
+function mapSimRoadToGraphIds(roadName: string): string[] {
+  const lower = roadName.toLowerCase();
+  if (lower.includes('central hub')) return ['ROAD_BC', 'ROAD_CE'];
+  if (lower.includes('north main')) return ['ROAD_BC'];
+  if (lower.includes('south main')) return ['ROAD_DC'];
+  if (lower.includes('west central')) return ['ROAD_AD'];
+  if (lower.includes('east central')) return ['ROAD_CE'];
+  if (lower.includes('north arterial') || lower.includes('north bypass')) return ['ROAD_AB'];
+  if (lower.includes('south arterial') || lower.includes('south bypass')) return ['ROAD_CF'];
+  if (lower.includes('east arterial')) return ['ROAD_EF'];
+  return ['ROAD_BC'];
+}
+
 export const EmergencyRoutingPage: React.FC = () => {
   const { user } = useAuth();
+  const { accidents } = useSimulation();
   const isAdmin = user?.role === 'ADMIN';
   const [tab, setTab] = useState<'routing' | 'emergency'>('routing');
+  const activeSimAccident = accidents.find((a) => !a.cleared) ?? null;
 
   const [network, setNetwork] = useState<RoutingNetworkResponse | null>(null);
   const [networkErr, setNetworkErr] = useState<string | null>(null);
@@ -81,6 +97,25 @@ export const EmergencyRoutingPage: React.FC = () => {
   useEffect(() => {
     loadAll();
   }, []);
+
+  // Auto-sync active V2V Simulator accidents onto the A-F routing graph & recompute detour
+  useEffect(() => {
+    if (!activeSimAccident) return;
+    const syncedRoads = mapSimRoadToGraphIds(activeSimAccident.roadName);
+    setBlockedRoads(syncedRoads);
+    vanetApi
+      .recommendRoute({
+        vehicle_id: 'AMB-701',
+        source,
+        destination,
+        vehicle_type: vehicleType,
+        algorithm,
+        blocked_roads: syncedRoads,
+      })
+      .then((res) => setRouteRes(res))
+      .catch(() => {});
+    loadAll();
+  }, [activeSimAccident?.id]);
 
   const toggleBlocked = (roadId: string) => {
     setBlockedRoads((prev) =>
@@ -183,6 +218,16 @@ export const EmergencyRoutingPage: React.FC = () => {
           </div>
         )}
       </div>
+
+      {activeSimAccident && (
+        <div className="card flex flex-wrap items-center justify-between gap-2 border-l-4 border-l-red-600 bg-red-50/70 px-4 py-3 text-xs">
+          <div className="flex items-center gap-2 font-bold text-red-900">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" />
+            Live V2V Simulator Sync: {activeSimAccident.roadName} blocked ({mapSimRoadToGraphIds(activeSimAccident.roadName).join(', ')}) — detour auto-computed!
+          </div>
+          <span className="badge-red">{activeSimAccident.involvedIds.join(' × ')}</span>
+        </div>
+      )}
 
       {(!isAdmin || tab === 'routing') ? (
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">

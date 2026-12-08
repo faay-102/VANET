@@ -519,3 +519,72 @@ def analyze_misbehavior(payload: PredictionRequestSchema):
         shap_features=calculated_shap,
         lime_features=calculated_lime,
     )
+
+
+@router.get("/benchmarks")
+def get_evaluation_benchmarks() -> Dict[str, Any]:
+    """Returns baseline model comparison, confusion matrix, and per-attack recall from extra_evaluation.json."""
+    extra_path = resolve_artifact_path("extra_evaluation.json")
+    if not os.path.exists(extra_path):
+        return {
+            "available": False,
+            "baselines": [],
+            "confusion_matrix": None,
+            "per_class_recall": [],
+        }
+
+    with open(extra_path, "r", encoding="utf-8") as f:
+        raw = json.load(f)
+
+    baselines = []
+    for key, label in [
+        ("baseline|XGBoost (report model)", "XGBoost (Active)"),
+        ("baseline|Random Forest", "Random Forest"),
+        ("baseline|LightGBM", "LightGBM"),
+        ("baseline|Logistic Regression", "Logistic Regression"),
+    ]:
+        if key in raw:
+            m = raw[key]
+            baselines.append({
+                "model": label,
+                "accuracy": round(float(m.get("accuracy", 0)) * 100, 2),
+                "precision": round(float(m.get("precision", 0)) * 100, 2),
+                "recall": round(float(m.get("recall", 0)) * 100, 2),
+                "f1": round(float(m.get("f1", 0)) * 100, 2),
+                "roc_auc": round(float(m.get("roc_auc", 0)) * 100, 2),
+                "fpr": round(float(m.get("fpr", 0)) * 100, 3),
+                "fit_eval_sec": float(m.get("fit_eval_sec", 0)),
+            })
+
+    primary = raw.get("xgb|Sender-grouped split|21 features") or raw.get("baseline|XGBoost (report model)") or {}
+    cm = {
+        "tp": int(primary.get("tp", 0)),
+        "tn": int(primary.get("tn", 0)),
+        "fp": int(primary.get("fp", 0)),
+        "fn": int(primary.get("fn", 0)),
+        "accuracy": round(float(primary.get("accuracy", 0)) * 100, 2),
+        "precision": round(float(primary.get("precision", 0)) * 100, 2),
+        "recall": round(float(primary.get("recall", 0)) * 100, 2),
+        "f1": round(float(primary.get("f1", 0)) * 100, 2),
+        "roc_auc": round(float(primary.get("roc_auc", 0)) * 100, 2),
+    }
+
+    per_class = []
+    for cid, info in (raw.get("per_class_recall") or {}).items():
+        name = str(info.get("name", f"Class {cid}"))
+        if name.lower() == "unknown":
+            continue
+        per_class.append({
+            "class_id": str(cid),
+            "name": name,
+            "samples": int(info.get("n", 0)),
+            "recall": round(float(info.get("recall", 0)) * 100, 1),
+        })
+    per_class.sort(key=lambda x: x["recall"], reverse=True)
+
+    return {
+        "available": True,
+        "baselines": baselines,
+        "confusion_matrix": cm,
+        "per_class_recall": per_class,
+    }

@@ -1,6 +1,15 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Car, Gauge, Radio, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, Car, Gauge, Radio, ShieldCheck, TrendingUp } from 'lucide-react';
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { useSimulation } from '../context/SimulationContext';
 
 export const DriverCockpitPage: React.FC = () => {
@@ -12,7 +21,12 @@ export const DriverCockpitPage: React.FC = () => {
     accidents,
     logs,
     v2vRadiusMeters,
+    trustHistory,
   } = useSimulation();
+
+  const trustTrend = trustHistory[selectedVehicle.id] ?? [
+    { t: 0, score: selectedVehicle.trustScore },
+  ];
 
   const latestAccident = accidents[0] ?? null;
   const driverHistory = logs.filter(
@@ -195,6 +209,40 @@ export const DriverCockpitPage: React.FC = () => {
               No peer vehicles currently inside {v2vRadiusMeters}m radius.
             </div>
           )}
+        </div>
+      </div>
+
+      <div className="card p-5">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
+            <TrendingUp className="h-4 w-4 text-[#EA580C]" />
+            Live Trust Score Trend ({selectedVehicle.id} · {selectedVehicle.plate})
+          </h2>
+          <span className="badge-emerald">Current: {selectedVehicle.trustScore.toFixed(1)} / 100</span>
+        </div>
+        <div className="h-48">
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart data={trustTrend} margin={{ left: 0, right: 12, top: 8, bottom: 0 }}>
+              <defs>
+                <linearGradient id="trustGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#F97316" stopOpacity={0.35} />
+                  <stop offset="95%" stopColor="#F97316" stopOpacity={0.02} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+              <XAxis dataKey="t" tick={{ fontSize: 10 }} unit="s" />
+              <YAxis domain={[0, 100]} tick={{ fontSize: 10 }} />
+              <Tooltip />
+              <Area
+                type="monotone"
+                dataKey="score"
+                name="Trust Score"
+                stroke="#F97316"
+                strokeWidth={2.2}
+                fill="url(#trustGrad)"
+              />
+            </AreaChart>
+          </ResponsiveContainer>
         </div>
       </div>
 
