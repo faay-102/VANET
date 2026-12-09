@@ -41,7 +41,7 @@ export const DriverNearbyPage: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold text-slate-900">
+          <h1 className="text-2xl font-extrabold text-[#EA580C]">
             Nearby Vehicles &amp; 300m Situational Radar
           </h1>
           <p className="text-sm text-slate-500">

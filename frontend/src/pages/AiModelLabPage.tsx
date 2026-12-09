@@ -262,7 +262,7 @@ export const AiModelLabPage: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold text-slate-900">AI Model Lab &amp; XAI Verifier</h1>
+          <h1 className="text-2xl font-extrabold text-[#EA580C]">AI Model Lab &amp; XAI Verifier</h1>
           <p className="text-sm text-slate-500">
             Live 21-feature XGBoost inference, OOD screening, exact ΔTrust, TreeSHAP &amp; Local LIME
           </p>

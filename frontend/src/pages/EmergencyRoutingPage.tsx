@@ -55,17 +55,17 @@ export const EmergencyRoutingPage: React.FC = () => {
   const [destination, setDestination] = useState('F');
   const [algorithm, setAlgorithm] = useState<'astar' | 'dijkstra'>('astar');
   const [vehicleType, setVehicleType] = useState('Ambulance');
-  const [blockedRoads, setBlockedRoads] = useState<string[]>(['ROAD_BC']);
+  const [blockedRoads, setBlockedRoads] = useState<string[]>([]);
   const [routeRes, setRouteRes] = useState<RouteRecommendResponse | null>(null);
   const [routingErr, setRoutingErr] = useState<string | null>(null);
 
   const [emVehicles, setEmVehicles] = useState<EmergencyVehicleRecord[]>([]);
-  const [regId, setRegId] = useState('AMB-709');
+  const [regId, setRegId] = useState('');
   const [regType, setRegType] = useState('Ambulance');
-  const [regPlate, setRegPlate] = useState('VNT-AMB-709');
-  const [regOp, setRegOp] = useState('Rescue 1122');
-  const [verifyVehId, setVerifyVehId] = useState('AMB-701');
-  const [verifyType, setVerifyType] = useState('Ambulance');
+  const [regPlate, setRegPlate] = useState('');
+  const [regOp, setRegOp] = useState('');
+  const [verifyVehId, setVerifyVehId] = useState('');
+  const [verifyType, setVerifyType] = useState('');
   const [verifyToken, setVerifyToken] = useState('');
   const [verifyRes, setVerifyRes] = useState<EmergencyVerifyResponse | null>(null);
   const [emMsg, setEmMsg] = useState<string | null>(null);
@@ -75,6 +75,8 @@ export const EmergencyRoutingPage: React.FC = () => {
     try {
       const net = await vanetApi.getRoutingNetwork();
       setNetwork(net);
+      const backendBlocked = net.edges.filter((e) => e.is_blocked).map((e) => e.road_id);
+      setBlockedRoads((prev) => (prev.length > 0 ? prev : backendBlocked));
       if (isAdmin) {
         const ems = await vanetApi.getEmergencyVehicles();
         setEmVehicles(ems);
@@ -136,6 +138,7 @@ export const EmergencyRoutingPage: React.FC = () => {
       });
       setRouteRes(res);
     } catch (err) {
+      setRouteRes(null);
       setRoutingErr(err instanceof Error ? err.message : 'Route computation failed.');
     }
   };
@@ -187,7 +190,7 @@ export const EmergencyRoutingPage: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold text-slate-900">
+          <h1 className="text-2xl font-extrabold text-[#EA580C]">
             {isAdmin ? 'Emergency Authentication & Detour Routing' : 'Safe Route Planner'}
           </h1>
           <p className="text-sm text-slate-500">
@@ -560,6 +563,7 @@ export const EmergencyRoutingPage: React.FC = () => {
                   <input
                     value={regId}
                     onChange={(e) => setRegId(e.target.value)}
+                    placeholder="e.g. AMB-709"
                     required
                     className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-sm"
                   />
@@ -584,6 +588,7 @@ export const EmergencyRoutingPage: React.FC = () => {
                   <input
                     value={regPlate}
                     onChange={(e) => setRegPlate(e.target.value)}
+                    placeholder="e.g. VNT-AMB-709"
                     required
                     className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-sm"
                   />
@@ -593,6 +598,7 @@ export const EmergencyRoutingPage: React.FC = () => {
                   <input
                     value={regOp}
                     onChange={(e) => setRegOp(e.target.value)}
+                    placeholder="e.g. Rescue 1122"
                     required
                     className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-sm"
                   />

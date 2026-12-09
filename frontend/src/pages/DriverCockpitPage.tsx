@@ -41,7 +41,7 @@ export const DriverCockpitPage: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold text-slate-900">Driver In-Vehicle OBU Cockpit</h1>
+          <h1 className="text-2xl font-extrabold text-[#EA580C]">Driver In-Vehicle OBU Cockpit</h1>
           <p className="text-sm text-slate-500">
             Live telemetry, 4-factor trust, connected V2V peers &amp; real-time hazard history (zero static demo data)
           </p>

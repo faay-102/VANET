@@ -1,387 +1,420 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Activity,
   AlertCircle,
+  AlertTriangle,
   ArrowRight,
   Brain,
   Car,
+  Clock,
+  Gauge,
+  Map as MapIcon,
+  Radar,
   Radio,
-  RefreshCw,
   Route as RouteIcon,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { vanetApi } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import { useSimulation } from '../context/SimulationContext';
-import type {
-  DashboardAnalytics,
-  SecurityReportResponse,
-  TrustRankingItem,
-} from '../types/vanet';
+import type { DashboardAnalytics, SecurityReportResponse } from '../types/vanet';
+
+interface ModuleCardSpec {
+  to: string;
+  title: string;
+  desc: string;
+  tag: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+interface KpiSpec {
+  label: string;
+  value: string | number;
+  sub: string;
+  icon: React.ComponentType<{ className?: string }>;
+  iconBg: string;
+  dot: string;
+}
 
 export const DashboardPage: React.FC = () => {
-  const { vehicles, activeLinks, mode } = useSimulation();
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
+  const { vehicles, activeLinks, selectedVehicle, accidents, v2vRadiusMeters } =
+    useSimulation();
 
   const [analytics, setAnalytics] = useState<DashboardAnalytics | null>(null);
   const [report, setReport] = useState<SecurityReportResponse | null>(null);
-  const [trustRanking, setTrustRanking] = useState<TrustRankingItem[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const load = async () => {
-    setLoading(true);
+    if (!isAdmin) return;
     setError(null);
     try {
-      const [a, r, rank] = await Promise.all([
+      const [a, r] = await Promise.all([
         vanetApi.getDashboardAnalytics(),
         vanetApi.getSecurityReport(),
-        vanetApi.getTrustRanking(),
       ]);
       setAnalytics(a);
       setReport(r);
-      setTrustRanking(rank);
     } catch (err) {
       setAnalytics(null);
       setReport(null);
-      setTrustRanking([]);
       setError(
         err instanceof Error
           ? err.message
           : 'Unable to reach FastAPI backend on port 8000.'
       );
-    } finally {
-      setLoading(false);
     }
   };
 
   useEffect(() => {
-    load();
-  }, []);
+    if (isAdmin) load();
+  }, [isAdmin]);
 
-  const attackEntries = Object.entries(report?.attack_distribution ?? {}).map(([name, count]) => ({
-    name: name.length > 16 ? `${name.slice(0, 14)}…` : name,
-    value: count,
-    color: '#F97316',
-  }));
+  const adminModules: ModuleCardSpec[] = [
+    {
+      to: '/simulation',
+      title: 'V2V Simulator',
+      desc: 'Interactive 20 Hz urban intersection & outer arterial ring network with dynamic short-range V2V mesh, Accident Prevention, and 10-Stage Emergency Response.',
+      tag: `${vehicles.length} Vehicles · ${activeLinks.length} Links`,
+      icon: Radio,
+    },
+    {
+      to: '/ai-lab',
+      title: 'AI Model Lab',
+      desc: '21-feature XGBoost misbehavior inference, OOD screening, benchmarks & Kaggle VeReMi browser.',
+      tag: 'XGBoost + OOD',
+      icon: Brain,
+    },
+    {
+      to: '/xai',
+      title: 'XAI Explanations',
+      desc: 'Exact TreeSHAP & Local LIME feature attributions, live auto-audit & diagnostic rationales.',
+      tag: 'SHAP & LIME',
+      icon: Sparkles,
+    },
+    {
+      to: '/trust',
+      title: 'Dynamic Trust',
+      desc: 'Configure 4-factor trust weights (40/30/20/10), decay half-life & fleet trust rankings.',
+      tag: '4-Factor Engine',
+      icon: ShieldCheck,
+    },
+    {
+      to: '/emergency-routing',
+      title: 'Emergency & Routing',
+      desc: 'HMAC-SHA256 VNT1 siren verification & weighted A*/Dijkstra detour planner (A–F).',
+      tag: 'A* · HMAC',
+      icon: RouteIcon,
+    },
+    {
+      to: '/police',
+      title: 'Police & Reports',
+      desc: 'Automated violation dossiers, ANPR capture alerts, FIR export & POL-601 dispatch logs.',
+      tag: 'POL-601',
+      icon: ShieldAlert,
+    },
+    {
+      to: '/driver',
+      title: 'Driver OBU View',
+      desc: 'Inspect live in-vehicle OBU telemetry, speed, 4-factor trust & connected V2V peers.',
+      tag: 'OBU Telemetry',
+      icon: Car,
+    },
+  ];
 
-  const backendTrustChart = trustRanking.slice(0, 10).map((t) => ({
-    name: t.vehicle_id,
-    value: Number(t.trust_score.toFixed(1)),
-    color: t.trust_score >= 80 ? '#10B981' : t.trust_score >= 40 ? '#F97316' : '#EF4444',
-  }));
+  const driverModules: ModuleCardSpec[] = [
+    {
+      to: '/simulation',
+      title: 'V2V Simulator',
+      desc: 'Live 20 Hz urban road map showing surrounding vehicles, dynamic V2V communication links, autonomous collision avoidance, and emergency green waves.',
+      tag: `${vehicles.length} Vehicles · ${v2vRadiusMeters}m Radio`,
+      icon: Radio,
+    },
+    {
+      to: '/driver',
+      title: 'My Vehicle OBU',
+      desc: 'Live vehicle speed, safety status, 4-factor trust breakdown & OBU packet counters.',
+      tag: selectedVehicle.id,
+      icon: Car,
+    },
+    {
+      to: '/driver/nearby',
+      title: 'Nearby Vehicles & Radar',
+      desc: 'Live circular situational radar & closest-first table of surrounding V2V peers.',
+      tag: `${selectedVehicle.connectedPeerIds.length} Connected`,
+      icon: Radar,
+    },
+    {
+      to: '/driver/hazards',
+      title: 'Hazards & Accidents',
+      desc: 'Real-time collision warnings, road blockages, emergency approaches & rogue vehicle alerts.',
+      tag: 'Safety Alerts',
+      icon: AlertTriangle,
+    },
+    {
+      to: '/emergency-routing',
+      title: 'Safe Route Planner',
+      desc: 'Compute optimal A*/Dijkstra detours around blocked roads & active incident corridors.',
+      tag: 'A* / Dijkstra',
+      icon: MapIcon,
+    },
+    {
+      to: '/driver/xai',
+      title: 'Driver AI & XAI',
+      desc: 'Plain-English TreeSHAP & LIME explanations of why peer telemetry is trusted or flagged.',
+      tag: 'SHAP & LIME',
+      icon: Sparkles,
+    },
+    {
+      to: '/driver/history',
+      title: 'Trip & Event History',
+      desc: 'Searchable chronological feed of V2V exchanges, safety alerts & braking actions.',
+      tag: 'Live Timeline',
+      icon: Clock,
+    },
+  ];
 
-  const showingAttacks = attackEntries.length > 0;
-  const chartData = showingAttacks ? attackEntries : backendTrustChart;
+  const modules = isAdmin ? adminModules : driverModules;
 
-  const kpis = [
+  const adminKpis: KpiSpec[] = [
     {
       label: 'Registered Fleet',
       value: analytics ? analytics.total_vehicles : '—',
       sub: analytics ? `${analytics.emergency_vehicles} emergency units registered` : 'Awaiting backend',
       icon: Car,
-      accent: 'border-t-[#F97316]',
-      iconBg: 'bg-orange-50 text-[#EA580C]',
+      iconBg: 'bg-orange-50 text-[#EA580C] ring-orange-100',
+      dot: 'bg-[#F97316]',
     },
     {
       label: 'Trusted Vehicles',
       value: analytics ? analytics.trusted_vehicles : '—',
       sub: report
-        ? `Avg backend trust ${report.trust_statistics.average_trust_score}%`
+        ? `Avg fleet trust ${report.trust_statistics.average_trust_score}%`
         : 'Awaiting backend',
       icon: ShieldCheck,
-      accent: 'border-t-emerald-500',
-      iconBg: 'bg-emerald-50 text-emerald-600',
+      iconBg: 'bg-emerald-50 text-emerald-600 ring-emerald-100',
+      dot: 'bg-emerald-500',
     },
     {
       label: 'Malicious / Flagged',
       value: analytics ? analytics.malicious_vehicles : '—',
       sub: analytics ? `${analytics.active_alerts} security alerts logged` : 'Awaiting backend',
       icon: ShieldAlert,
-      accent: 'border-t-rose-500',
-      iconBg: 'bg-rose-50 text-rose-600',
+      iconBg: 'bg-rose-50 text-rose-600 ring-rose-100',
+      dot: 'bg-rose-500',
     },
     {
       label: 'Police Dispatches',
       value: analytics ? analytics.police_dispatches : '—',
       sub: analytics
-        ? `${analytics.v2v_exchanges_logged} V2V logs persisted`
+        ? `${analytics.v2v_exchanges_logged} V2V exchanges persisted`
         : 'Awaiting backend',
       icon: Radio,
-      accent: 'border-t-blue-500',
-      iconBg: 'bg-blue-50 text-blue-600',
+      iconBg: 'bg-sky-50 text-sky-600 ring-sky-100',
+      dot: 'bg-sky-500',
     },
   ];
 
+  const activeCollisions = accidents.filter((a) => !a.cleared).length;
+  const driverKpis: KpiSpec[] = [
+    {
+      label: 'Active Vehicle',
+      value: selectedVehicle.id,
+      sub: `${selectedVehicle.plate} · ${selectedVehicle.safetyAction}`,
+      icon: Car,
+      iconBg: 'bg-orange-50 text-[#EA580C] ring-orange-100',
+      dot: 'bg-[#F97316]',
+    },
+    {
+      label: 'Live Speed',
+      value: `${selectedVehicle.speedKmh.toFixed(0)} km/h`,
+      sub: selectedVehicle.isBraking ? 'Braking active' : `Cruise ${selectedVehicle.cruiseKmh} km/h`,
+      icon: Gauge,
+      iconBg: 'bg-sky-50 text-sky-600 ring-sky-100',
+      dot: 'bg-sky-500',
+    },
+    {
+      label: 'OBU Trust Score',
+      value: `${selectedVehicle.trustScore.toFixed(0)}%`,
+      sub: `${selectedVehicle.connectedPeerIds.length} peers within ${v2vRadiusMeters}m`,
+      icon: ShieldCheck,
+      iconBg: 'bg-emerald-50 text-emerald-600 ring-emerald-100',
+      dot: 'bg-emerald-500',
+    },
+    {
+      label: 'Active Road Hazards',
+      value: activeCollisions,
+      sub: activeCollisions > 0 ? 'Detour recommended' : 'All corridors clear',
+      icon: AlertTriangle,
+      iconBg:
+        activeCollisions > 0
+          ? 'bg-rose-50 text-rose-600 ring-rose-100'
+          : 'bg-emerald-50 text-emerald-600 ring-emerald-100',
+      dot: activeCollisions > 0 ? 'bg-rose-500' : 'bg-emerald-500',
+    },
+  ];
+
+  const kpis = isAdmin ? adminKpis : driverKpis;
+
   return (
-    <div className="space-y-6">
-      {/* Clean White Page Header */}
-      <div className="card flex flex-wrap items-center justify-between gap-4 p-6">
-        <div>
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 px-3 py-1 text-xs font-bold text-[#EA580C] ring-1 ring-orange-200/80">
-            <Activity className="h-3.5 w-3.5" />
-            {mode === 'prevention' ? 'Autonomous Prevention Active' : '10-Stage Emergency Active'}
+    <div className="space-y-8">
+      {/* Flagship Executive Hero Banner with Dot-Grid Texture & Glass Status Panel */}
+      <section className="relative overflow-hidden rounded-3xl border border-slate-800/90 bg-gradient-to-br from-[#0B1120] via-[#172136] to-[#0F172A] p-6 text-white shadow-2xl shadow-slate-900/15 sm:p-8 lg:p-9">
+        {/* Subtle Architectural Dot Matrix + Ambient Glows */}
+        <div
+          className="pointer-events-none absolute inset-0 opacity-25"
+          style={{
+            backgroundImage: 'radial-gradient(rgba(255,255,255,0.22) 1px, transparent 1px)',
+            backgroundSize: '22px 22px',
+          }}
+        />
+        <div className="pointer-events-none absolute -right-20 -top-24 h-80 w-80 rounded-full bg-[#F97316]/20 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-28 left-1/4 h-72 w-72 rounded-full bg-teal-500/15 blur-3xl" />
+
+        <div className="relative flex flex-col justify-between gap-7 xl:flex-row xl:items-center">
+          <div className="max-w-2xl">
+            <h1 className="font-['Outfit'] text-2xl font-black tracking-tight text-[#FB923C] sm:text-4xl">
+              {isAdmin ? 'Smart Traffic & Security Dashboard' : 'Connected Driver Dashboard'}
+            </h1>
+            <p className="mt-2.5 max-w-xl text-sm leading-relaxed text-slate-300">
+              {isAdmin
+                ? 'Unified control hub for real-time VANET misbehavior detection, TreeSHAP & LIME explainability, 4-factor dynamic trust scoring, and emergency detour routing.'
+                : `Welcome back, ${user?.full_name || user?.username}. Monitor your vehicle's live V2V mesh, nearby radar, hazard alerts, and AI safety explanations.`}
+            </p>
           </div>
-          <h1 className="mt-2.5 text-3xl font-extrabold tracking-tight text-slate-900">
-            TRAFFIX Command Hub
-          </h1>
-          <p className="mt-1 max-w-xl text-sm text-slate-500">
-            Real-time metrics fetched directly from the FastAPI backend, SQLite database, and
-            XGBoost security pipeline.
-          </p>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Link to="/simulation" className="btn-primary py-2.5">
-            <Radio className="h-4 w-4" />
-            Open V2V Simulator
-            <ArrowRight className="h-4 w-4" />
-          </Link>
-          <button onClick={load} disabled={loading} className="btn-secondary py-2.5">
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
-        </div>
-      </div>
+          {/* Right Frosted Glass Live Telemetry Strip */}
+          <div className="grid grid-cols-3 gap-2.5 rounded-2xl border border-white/10 bg-white/[0.06] p-3.5 backdrop-blur-md sm:gap-3.5 sm:p-4 xl:w-[370px] xl:shrink-0">
+            <div className="rounded-xl bg-slate-950/40 px-3 py-3 text-center ring-1 ring-white/5">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                {isAdmin ? 'Fleet Trust' : 'OBU Trust'}
+              </div>
+              <div className="mt-1 font-['Outfit'] text-xl font-black text-emerald-400 sm:text-2xl">
+                {isAdmin
+                  ? report
+                    ? `${report.trust_statistics.average_trust_score}%`
+                    : '—'
+                  : `${selectedVehicle.trustScore.toFixed(0)}%`}
+              </div>
+            </div>
 
-      {error && (
-        <div className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">
+            <div className="rounded-xl bg-slate-950/40 px-3 py-3 text-center ring-1 ring-white/5">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                V2V Links
+              </div>
+              <div className="mt-1 font-['Outfit'] text-xl font-black text-teal-300 sm:text-2xl">
+                {activeLinks.length}
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-slate-950/40 px-3 py-3 text-center ring-1 ring-white/5">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Radio Mesh
+              </div>
+              <div className="mt-1 font-['Outfit'] text-xl font-black text-sky-300 sm:text-2xl">
+                {v2vRadiusMeters}m
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {isAdmin && error && (
+        <div className="flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
-      {/* 4 Backend-Driven KPI Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {/* 4 Clean Elevated KPI Cards */}
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {kpis.map((k) => {
           const Icon = k.icon;
           return (
-            <div key={k.label} className={`card border-t-4 p-5 ${k.accent}`}>
-              <div className="flex items-start justify-between">
-                <div>
-                  <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
+            <div
+              key={k.label}
+              className="card group relative overflow-hidden p-5 hover:-translate-y-0.5"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className={`h-2 w-2 rounded-full ${k.dot}`} />
                     {k.label}
                   </div>
-                  <div className="mt-1.5 font-['Outfit'] text-3xl font-extrabold text-slate-900">
+                  <div className="mt-2 font-['Outfit'] text-3xl font-black tabular-nums text-slate-900">
                     {k.value}
                   </div>
-                  <div className="mt-1 text-xs font-medium text-slate-500">{k.sub}</div>
+                  <div className="mt-1 truncate text-xs font-medium text-slate-500">{k.sub}</div>
                 </div>
-                <div className={`rounded-2xl p-3 ${k.iconBg}`}>
+                <div
+                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ring-1 transition-transform duration-200 group-hover:scale-105 ${k.iconBg}`}
+                >
                   <Icon className="h-5 w-5" />
                 </div>
               </div>
             </div>
           );
         })}
-      </div>
+      </section>
 
-      {/* Center Showcase: Live Simulator Preview + Real Backend Trust/Attack Chart */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="card p-5 lg:col-span-7">
-          <div className="mb-3.5 flex items-center justify-between">
-            <div>
-              <h2 className="text-lg font-extrabold text-slate-900">Live Network Preview</h2>
-              <p className="text-xs text-slate-500">
-                Real-time 20 Hz V2V simulator &amp; outer ring road network
-              </p>
-            </div>
-            <Link
-              to="/simulation"
-              className="inline-flex items-center gap-1 text-xs font-bold text-[#EA580C] hover:underline"
-            >
-              Full Screen <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-
-          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-[#DCEFD8]">
-            <svg viewBox="0 0 240 170" className="h-64 w-full">
-              <polyline
-                points="40,46 40,26 198,26 198,118"
-                fill="none"
-                stroke="#475569"
-                strokeWidth="7"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <polyline
-                points="40,46 40,144 170,144"
-                fill="none"
-                stroke="#475569"
-                strokeWidth="7"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <polyline
-                points="74,91.5 74,26 166,26 166,91.5"
-                fill="none"
-                stroke="#10B981"
-                strokeWidth="4"
-                strokeDasharray="5 4"
-                strokeOpacity="0.65"
-              />
-              <polyline
-                points="166,78.5 166,144 74,144 74,78.5"
-                fill="none"
-                stroke="#10B981"
-                strokeWidth="4"
-                strokeDasharray="5 4"
-                strokeOpacity="0.65"
-              />
-              <rect x="0" y="67.5" width="240" height="35" fill="#E2E8F0" />
-              <rect x="102.5" y="0" width="35" height="170" fill="#E2E8F0" />
-              <rect x="0" y="70.5" width="240" height="29" fill="#2C3545" />
-              <rect x="105.5" y="0" width="29" height="170" fill="#2C3545" />
-              <line x1="0" y1="85" x2="101" y2="85" stroke="#F59E0B" strokeWidth="1" />
-              <line x1="139" y1="85" x2="240" y2="85" stroke="#F59E0B" strokeWidth="1" />
-              <line x1="120" y1="0" x2="120" y2="66" stroke="#F59E0B" strokeWidth="1" />
-              <line x1="120" y1="104" x2="120" y2="170" stroke="#F59E0B" strokeWidth="1" />
-              <rect x="12" y="10" width="56" height="34" rx="5" fill="#EFF6FF" stroke="#1D4ED8" strokeWidth="1.2" />
-              <text x="40" y="29" textAnchor="middle" fontSize="5.8" fontWeight="bold" fill="#1D4ED8">
-                POLICE HQ (A)
-              </text>
-              <rect x="170" y="120" width="58" height="36" rx="5" fill="#ECFDF5" stroke="#059669" strokeWidth="1.2" />
-              <text x="199" y="140" textAnchor="middle" fontSize="5.2" fontWeight="bold" fill="#059669">
-                HOSPITAL (F)
-              </text>
-              {activeLinks.slice(0, 12).map((l) => (
-                <line
-                  key={`${l.fromId}-${l.toId}`}
-                  x1={l.fromX}
-                  y1={l.fromY}
-                  x2={l.toX}
-                  y2={l.toY}
-                  stroke={
-                    l.riskLevel === 'HIGH'
-                      ? '#EF4444'
-                      : l.riskLevel === 'MEDIUM'
-                      ? '#F59E0B'
-                      : '#F97316'
-                  }
-                  strokeWidth={l.riskLevel === 'HIGH' ? '1.8' : '1.1'}
-                  strokeOpacity="0.85"
-                />
-              ))}
-              {vehicles.map((v) => (
-                <g key={v.id}>
-                  <circle
-                    cx={v.x}
-                    cy={v.y}
-                    r={v.isCrashed ? 4.5 : 3.5}
-                    fill={v.isCrashed ? '#EF4444' : v.color}
-                    stroke="#FFFFFF"
-                    strokeWidth="0.9"
-                  />
-                  <text x={v.x + 4.5} y={v.y + 1.5} fontSize="4.6" fontWeight="bold" fill="#0F172A">
-                    {v.id}
-                  </text>
-                </g>
-              ))}
-            </svg>
-          </div>
+      {/* Symmetrical 8-Slot Designer Bento Grid (7 Modules) */}
+      <section>
+        <div className="mb-4">
+          <h2 className="text-xl font-extrabold text-slate-900">
+            {isAdmin ? 'Platform Modules' : 'Driver Workspace'}
+          </h2>
+          <p className="text-xs text-slate-500">
+            Choose any module below to explore live simulations, AI inference, trust, and routing
+          </p>
         </div>
 
-        <div className="card flex flex-col p-5 lg:col-span-5">
-          <div className="mb-3">
-            <h2 className="text-lg font-extrabold text-slate-900">
-              {showingAttacks ? 'Detected Misbehavior Summary' : 'Backend Fleet Trust Scores'}
-            </h2>
-            <p className="text-xs text-slate-500">
-              {showingAttacks
-                ? 'Live attack counts from FastAPI security reports'
-                : 'Live trust scores fetched from FastAPI trust ranking'}
-            </p>
-          </div>
-
-          {chartData.length > 0 ? (
-            <div className="h-56 flex-1">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                  <XAxis dataKey="name" tick={{ fontSize: 10 }} />
-                  <YAxis domain={showingAttacks ? [0, 'auto'] : [0, 100]} tick={{ fontSize: 10 }} />
-                  <Tooltip />
-                  <Bar dataKey="value" radius={[6, 6, 0, 0]}>
-                    {chartData.map((entry, idx) => (
-                      <Cell key={idx} fill={entry.color} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          ) : (
-            <div className="flex h-56 flex-1 items-center justify-center rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-400">
-              {loading
-                ? 'Loading live backend trust & security data...'
-                : 'No backend records available yet. Ensure FastAPI is running on port 8000.'}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Quick-Access Core Modules */}
-      <div>
-        <h2 className="mb-3 text-lg font-extrabold text-slate-900">Explore TRAFFIX Modules</h2>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {[
-            {
-              to: '/ai-lab',
-              title: 'AI Model Lab',
-              desc: 'Run 21-feature XGBoost inference, OOD screening & dual TreeSHAP/LIME',
-              icon: Brain,
-            },
-            {
-              to: '/xai',
-              title: 'XAI Explanations',
-              desc: 'Inspect feature attribution charts & plain-English diagnostic reasons',
-              icon: Sparkles,
-            },
-            {
-              to: '/trust',
-              title: 'Dynamic Trust Engine',
-              desc: 'Tune 4-factor weights (40/30/20/10), decay half-life & audit history',
-              icon: ShieldCheck,
-            },
-            {
-              to: '/emergency-routing',
-              title: 'Emergency & Routing',
-              desc: 'Verify HMAC-SHA256 VNT1 sirens & compute A*/Dijkstra detours',
-              icon: RouteIcon,
-            },
-          ].map((m) => {
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {modules.map((m) => {
             const Icon = m.icon;
             return (
               <Link
                 key={m.to}
                 to={m.to}
-                className="card group p-5 transition hover:-translate-y-0.5 hover:border-orange-300"
+                className="card group relative flex flex-col justify-between overflow-hidden p-5 hover:-translate-y-1 hover:border-orange-300 sm:p-6"
               >
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-50 text-[#EA580C] transition group-hover:bg-[#F97316] group-hover:text-white">
-                  <Icon className="h-5 w-5" />
-                </div>
-                <div className="mt-3.5 flex items-center justify-between">
-                  <span className="font-['Outfit'] text-base font-bold text-slate-900">
+                {/* Unified TRAFFIX Orange Top Hairline Accent Bar */}
+                <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#F97316] to-[#EA580C]" />
+
+                {/* Soft Orange Ambient Corner Glow on Hover */}
+                <div className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-orange-400/15 opacity-0 blur-2xl transition-opacity duration-300 group-hover:opacity-100" />
+
+                <div className="relative">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-50 text-[#EA580C] ring-1 ring-orange-200/70 transition-all duration-200 group-hover:bg-[#F97316] group-hover:text-white group-hover:ring-[#F97316]">
+                      <Icon className="h-5 w-5" />
+                    </div>
+                    <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-600 ring-1 ring-slate-200/80">
+                      {m.tag}
+                    </span>
+                  </div>
+
+                  <h3 className="mt-4 font-['Outfit'] text-lg font-extrabold text-slate-900">
                     {m.title}
-                  </span>
-                  <ArrowRight className="h-4 w-4 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-[#EA580C]" />
+                  </h3>
+                  <p className="mt-1.5 text-xs leading-relaxed text-slate-600">{m.desc}</p>
                 </div>
-                <p className="mt-1 text-xs leading-relaxed text-slate-500">{m.desc}</p>
+
+                <div className="relative mt-5 flex items-center justify-between border-t border-slate-100 pt-3.5">
+                  <span className="text-xs font-bold text-slate-500 transition-colors group-hover:text-slate-900">
+                    Open module
+                  </span>
+                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-500 transition-all duration-200 group-hover:translate-x-0.5 group-hover:border-[#F97316] group-hover:bg-[#F97316] group-hover:text-white">
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </span>
+                </div>
               </Link>
             );
           })}
         </div>
-      </div>
+      </section>
     </div>
   );
 };

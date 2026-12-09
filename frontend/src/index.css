@@ -3,35 +3,49 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
   body {
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
     background-color: #f8fafc;
+    background-image:
+      radial-gradient(ellipse 80% 45% at 50% -10%, rgba(249, 115, 22, 0.08), transparent 65%),
+      radial-gradient(ellipse 50% 35% at 100% 0%, rgba(59, 130, 246, 0.05), transparent 60%);
+    background-attachment: fixed;
     color: #0f172a;
+    overflow-x: hidden;
   }
 
   h1 {
     font-family: 'Outfit', 'Inter', system-ui, sans-serif;
-    letter-spacing: -0.02em;
-    color: #0f172a;
+    letter-spacing: -0.025em;
+    color: #ea580c;
   }
 
   h2,
   h3 {
     font-family: 'Outfit', 'Inter', system-ui, sans-serif;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.015em;
   }
 }
 
 .card {
-  @apply bg-white rounded-2xl border border-slate-200/80 shadow-sm transition-shadow duration-200 hover:shadow-md;
+  @apply rounded-2xl border border-slate-200/80 bg-white transition-all duration-200;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -14px rgba(15, 23, 42, 0.09);
+}
+
+.card:hover {
+  box-shadow: 0 4px 10px -2px rgba(15, 23, 42, 0.06), 0 14px 30px -14px rgba(15, 23, 42, 0.12);
 }
 
 .btn-primary {
-  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#F97316] to-[#EA580C] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:from-[#EA580C] hover:to-[#C2410C] disabled:opacity-50 disabled:cursor-not-allowed;
+  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#F97316] to-[#EA580C] px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-orange-500/20 transition-all hover:from-[#EA580C] hover:to-[#C2410C] hover:shadow-md hover:shadow-orange-500/25 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50;
 }
 
 .btn-secondary {
-  @apply inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-orange-300 hover:bg-orange-50 hover:text-orange-700 disabled:opacity-50 disabled:cursor-not-allowed;
+  @apply inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 shadow-sm transition-all hover:border-orange-300 hover:bg-orange-50/70 hover:text-orange-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50;
 }
 
 .badge-emerald {

@@ -1,19 +1,26 @@
 {
   "vehicle_id": "ROG-901",
   "prediction_history": [
+    1,
     1
   ],
   "attack_history": [
-    "Position Spoofing (EventualStop)"
+    "Position Spoofing (EventualStop)",
+    "Position Spoofing (GPS Residual Mismatch)"
   ],
   "attack_events": [
     {
       "attack_type": "Position Spoofing (EventualStop)",
       "timestamp": "2026-12-02T09:48:12.988208"
+    },
+    {
+      "attack_type": "Position Spoofing (GPS Residual Mismatch)",
+      "timestamp": "2026-12-09T13:50:55.418907+00:00"
     }
   ],
   "trust_history": [
-    90.0
+    90.0,
+    58.1
   ],
   "audit_log": [
     {
@@ -41,6 +48,32 @@
         "xai_confidence": 0.1
       },
       "reason": "Uncertain/borderline anomaly (Position Spoofing (EventualStop), 99.7% conf). Capped cautious penalty applied (-10.0) to avoid over-penalization."
+    },
+    {
+      "id": "18767fad-0ca7-4b0b-a97b-64c65427adb7",
+      "timestamp": "2026-12-09T13:50:55.418015+00:00",
+      "previous_score": 90.0,
+      "current_score": 58.1,
+      "delta": -31.9,
+      "trust_status": "Suspicious",
+      "risk_class": "Malicious",
+      "attack_type": "Position Spoofing (GPS Residual Mismatch)",
+      "confidence": 100.0,
+      "is_uncertain": false,
+      "time_decay_factor": 0.0,
+      "factors": {
+        "direct_observation": 31.25,
+        "historical_behavior": 52.0,
+        "communication_consistency": 100.0,
+        "xai_confidence": 100.0
+      },
+      "weights": {
+        "direct_observation": 0.4,
+        "historical_behavior": 0.3,
+        "communication_consistency": 0.2,
+        "xai_confidence": 0.1
+      },
+      "reason": "Confirmed malicious behavior (Position Spoofing (GPS Residual Mismatch), HIGH severity, 100.0% conf). Trust delta -31.9."
     }
   ],
   "message_history": [
@@ -66,6 +99,29 @@
       "heading_angle1": 1.5707963267948966,
       "heading_angle2": 1.5707963267948966,
       "pos_residual": 20.555555555555554
+    },
+    {
+      "pos_x1": 752.8,
+      "pos_y1": 148.9,
+      "spd_x1": 11.2,
+      "spd_y1": 1.5,
+      "pos_x2": 1380.4,
+      "pos_y2": 912.6,
+      "spd_x2": 12.1,
+      "spd_y2": 1.4,
+      "speed_mag1": 11.3,
+      "speed_mag2": 12.18,
+      "delta_t": 0.25,
+      "delta_pos_x": 627.6,
+      "delta_pos_y": 763.7,
+      "delta_pos_magnitude": 988.5,
+      "delta_spd_x": 0.9,
+      "delta_spd_y": -0.1,
+      "delta_spd_magnitude": 0.91,
+      "acceleration_magnitude": 3.64,
+      "heading_angle1": 0.13,
+      "heading_angle2": 0.12,
+      "pos_residual": 985.7
     }
   ],
   "normal_run_duration": 0

@@ -117,7 +117,7 @@ export const DriverXaiPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-extrabold text-slate-900">
+        <h1 className="text-2xl font-extrabold text-[#EA580C]">
           Driver Explainable AI (SHAP &amp; LIME) Inspector
         </h1>
         <p className="text-sm text-slate-500">

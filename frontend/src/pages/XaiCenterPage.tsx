@@ -210,7 +210,7 @@ export const XaiCenterPage: React.FC = () => {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-extrabold text-slate-900">Explainable AI Center</h1>
+          <h1 className="text-2xl font-extrabold text-[#EA580C]">Explainable AI Center</h1>
           <p className="text-sm text-slate-500">
             Audit per-prediction TreeSHAP &amp; Local LIME attributions stored in SQLite
           </p>

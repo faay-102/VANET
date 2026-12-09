@@ -30,14 +30,14 @@ const RequireAuth: React.FC<{ children: React.ReactNode; adminOnly?: boolean }> 
     );
   }
   if (!user) return <Navigate to="/login" replace />;
-  if (adminOnly && user.role !== 'ADMIN') return <Navigate to="/simulation" replace />;
+  if (adminOnly && user.role !== 'ADMIN') return <Navigate to="/dashboard" replace />;
   return <>{children}</>;
 };
 
 const HomeRedirect: React.FC = () => {
   const { user } = useAuth();
   if (!user) return <Navigate to="/login" replace />;
-  return <Navigate to={user.role === 'ADMIN' ? '/dashboard' : '/simulation'} replace />;
+  return <Navigate to="/dashboard" replace />;
 };
 
 export const App: React.FC = () => {
@@ -55,14 +55,7 @@ export const App: React.FC = () => {
               }
             >
               <Route path="/" element={<HomeRedirect />} />
-              <Route
-                path="/dashboard"
-                element={
-                  <RequireAuth adminOnly>
-                    <DashboardPage />
-                  </RequireAuth>
-                }
-              />
+              <Route path="/dashboard" element={<DashboardPage />} />
               <Route
                 path="/ai-lab"
                 element={
